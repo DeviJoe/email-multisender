@@ -61,14 +61,16 @@
         <a href="/senders" {{if eq .Page "senders"}}aria-current="page"{{end}}>Отправители</a>
         <a href="/gateways" {{if eq .Page "gateways"}}aria-current="page"{{end}}>Шлюзы</a>
         <a href="/queue" {{if eq .Page "queue"}}aria-current="page"{{end}}>Очередь</a>
-        {{if .User.Admin}}<a href="/admin">Администрирование</a>{{end}}
       </nav>
-      <div class="account">
-        <span>{{.User.Username}}</span>
-        <form action="/logout" method="post">
-          <input type="hidden" name="csrf" value="{{.User.CSRF}}">
-          <button type="submit">Выйти</button>
-        </form>
+      <div class="sidebar-footer">
+        {{if .User.Admin}}<a class="button secondary compact sidebar-admin" href="/admin">Администрирование</a>{{end}}
+        <div class="account">
+          <span>{{.User.Username}}</span>
+          <form action="/logout" method="post">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <button type="submit">Выйти</button>
+          </form>
+        </div>
       </div>
     </aside>
     <main id="main" class="main">

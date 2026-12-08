@@ -148,8 +148,8 @@ button, select, summary { cursor: pointer; }
 }
 .sidebar nav a:hover { background: var(--surface-soft); color: var(--ink); }
 .sidebar nav a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 690; }
+.sidebar-footer { display: grid; gap: .55rem; margin-top: auto; }
 .account {
-  margin-top: auto;
   display: flex;
   align-items: center;
   gap: .6rem;
@@ -580,7 +580,9 @@ tbody tr:hover { background: var(--surface-soft); }
   .sidebar { position: static; height: auto; overflow: visible; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: .55rem; padding: .75rem; border-right: 0; border-bottom: 1px solid var(--line); }
   .sidebar nav { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .1rem; }
   .sidebar nav a { padding: .32rem .46rem; font-size: .81rem; }
-  .account { border: 0; margin: 0; padding: 0 .2rem; justify-content: flex-end; max-width: 36vw; }
+  .sidebar-footer { display: contents; }
+  .sidebar-admin { grid-row: 3; grid-column: 1 / -1; justify-self: start; }
+  .account { grid-row: 1; grid-column: 2; border: 0; padding: 0 .2rem; justify-content: flex-end; max-width: 36vw; }
   .main { padding: 1.1rem .85rem 1.5rem; }
   .campaign-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
