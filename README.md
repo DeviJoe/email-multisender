@@ -1,95 +1,110 @@
 # Email Multisender
 
-Веб-портал для рассылок через Yandex Cloud Postbox. Начальный адрес отправителя — `mail@vrnctf.ru`. В каждой учётной записи свои группы получателей, очередь, изображения и история.
+Веб-портал для рассылок через Yandex Cloud Postbox. Поддерживает группы получателей, скрытую копию, визуальный редактор, шаблоны, планирование, отписки и статусы доставки. У каждой учётной записи свои группы, изображения, очередь и история.
 
-## Локальный запуск
+## Быстрый запуск
+
+Понадобятся Docker и актуальная версия Docker Compose v2. Выполните команды из каталога проекта.
 
 ```sh
 cp .env.example .env
+chmod 600 .env
 ```
 
-Укажите свой пароль PostgreSQL в `POSTGRES_PASSWORD` в файле `.env`. Затем запустите контейнеры и создайте первую учётную запись.
+В `.env` задайте свой `POSTGRES_PASSWORD` и замените демонстрационный адрес отправителя. Для локальной проверки подойдёт такой набор настроек.
+
+```dotenv
+POSTGRES_PASSWORD=<ваш-случайный-пароль>
+MAIL_MODE=test
+SENDER_ADDRESS=newsletter@example.org
+TIME_ZONE=Etc/UTC
+```
+
+Вместо `Etc/UTC` можно задать свой часовой пояс из базы IANA. Параметры `BIND_ADDRESS` и `HTTP_PORT` управляют адресом и портом Nginx. По умолчанию портал доступен с того же компьютера на порту 8080.
 
 ```sh
 docker compose up -d --build --wait
 docker compose exec web mailer create-user admin
 ```
 
-Команда интерактивно запросит пароль портала. Откройте [http://127.0.0.1:8080](http://127.0.0.1:8080) и войдите под созданной учётной записью. Первая учётная запись получает роль администратора. Остальные можно создать в разделе «Администрирование».
+Команда интерактивно запросит пароль. Первая учётная запись получает роль администратора. После входа дополнительные учётные записи можно создать в разделе «Администрирование». [Локальный вход](http://127.0.0.1:8080)
 
-По умолчанию используется `MAIL_MODE=test`. Рассылки проходят через очередь и отображаются в истории, отправка в Postbox отключена. Режим сохраняется при создании рассылки. После переключения на `postbox` воркер обрабатывает только новые боевые рассылки и ранее поставленные в боевую очередь.
+В режиме `test` письма проходят через локальную очередь без отправки в Postbox. Для этого режима не нужны облачные ресурсы. Режим сохраняется при создании рассылки, поэтому переключение на реальную отправку не переносит тестовые письма в боевую очередь.
 
-## Боевой запуск на mail.goctf.online
+## Подключение Yandex Cloud Postbox
 
-На сервере файлы развёртывания находятся в `/opt/email-multisender`. Настройки хранятся в `.env` с правами `0600`. Для этого хоста к настройкам Postbox добавлены следующие переменные.
+### Домен отправителя и DNS
 
-```dotenv
-COMPOSE_FILE=compose.yaml:compose.production.yaml
-MAIL_MODE=postbox
-COOKIE_SECURE=true
-PUBLIC_BASE_URL=https://mail.goctf.online
-```
+Создайте адрес домена в Postbox и скопируйте записи DKIM, которые сервис выдаст для этого домена. При Easy DKIM публикуются две записи CNAME. Добавьте их у DNS-провайдера и дождитесь подтверждения домена в Postbox. Повторите настройку для каждого домена отправки. [Настройка DNS в Postbox](https://yandex.cloud/ru/docs/postbox/concepts/dns-records)
 
-Для обновления файлов приложения запустите в каталоге сервиса `docker compose up -d --build --wait`. Caddy получает и продлевает сертификат Let's Encrypt через порт 443. Для этого запись A портала должна указывать на сервер, а TCP-порт 443 должен быть доступен извне. Порт 80 на этом сервере обслуживает Skipper, поэтому используйте адрес [https://mail.goctf.online](https://mail.goctf.online). Сертификат и ключ хранятся в томе `caddy-data`. [Настройка HTTPS в Caddy](https://caddyserver.com/docs/automatic-https)
+- **SPF.** Добавьте `include:spf.postbox.yandexcloud.net` в существующую TXT-запись SPF перед механизмом `all`. Если Postbox является единственным отправителем, в корне домена (`@`) можно использовать `v=spf1 include:spf.postbox.yandexcloud.net ~all`. У домена должна быть одна запись SPF.
+- **DMARC.** Если политики ещё нет, начните с мониторинга. Опубликуйте TXT-запись под именем `_dmarc` со значением `v=DMARC1; p=none`. Если политика уже действует, проверьте, как письма Postbox проходят её проверки. [Настройка DMARC](https://yandex.cloud/ru/docs/postbox/operations/setup-dmarc)
 
-## Подключение Cloud Postbox
+Домен отправителя может отличаться от адреса веб-портала. Например, письма отправляются с `newsletter@example.org`, а пользователи входят через `mailer.example.org`.
 
-1. Создайте адрес домена `vrnctf.ru` в Yandex Cloud Postbox, опубликуйте показанную в консоли запись DKIM и дождитесь подтверждения домена. [Инструкция Яндекса](https://yandex.cloud/ru/docs/postbox/quickstart)
-2. Создайте сервисный аккаунт с ролью `postbox.sender` в каталоге Postbox и выпустите статический ключ доступа. Сохраните идентификатор и секрет как `YC_ACCESS_KEY_ID` и `YC_SECRET_ACCESS_KEY` в `.env`. [Аутентификация API](https://yandex.cloud/ru/docs/postbox/api-ref/authentication)
-3. Для статусов доставки создайте поток Yandex Data Streams и выдайте этому аккаунту роль `yds.viewer` на ресурс с потоком. В конфигурации Postbox добавьте подписку на события потока. Нужны `Send`, `Delivery`, `DeliveryDelay` и `Bounce`. Укажите имя конфигурации в `POSTBOX_CONFIGURATION` и скопируйте полный идентификатор потока из вкладки подключения AWS CLI в `YDS_STREAM`. [Настройка конфигурации](https://yandex.cloud/ru/docs/postbox/operations/create-configuration), [права Data Streams](https://yandex.cloud/ru/docs/data-streams/security/), [идентификатор потока](https://yandex.cloud/ru/docs/data-streams/operations/aws-cli/describe)
-4. Установите `MAIL_MODE=postbox` и примените окружение командой `docker compose up -d --wait`. Для проверки обеих веток доставки добавьте в письмо адреса `success@simulator.pstbx.ru` и `spam@simulator.pstbx.ru` и проверьте статусы в истории рассылки. [Симулятор Postbox](https://yandex.cloud/ru/docs/postbox/concepts/mail-simulator)
+### Основной шлюз через API
 
-### Переменные окружения
+Создайте в каталоге домена сервисный аккаунт с ролью `postbox.sender` и выпустите статический ключ доступа. Заполните в `.env` следующие параметры, подставив свои адреса и ключ. [Аутентификация Postbox](https://yandex.cloud/ru/docs/postbox/api-ref/authentication)
 
 ```dotenv
-MAIL_MODE=postbox
-SENDER_ADDRESSES=mail@vrnctf.ru
-POSTBOX_CONFIGURATION=email-multisender
-YDS_STREAM=/ru-central1/<folder-id>/<database-id>/postbox-events
+SENDER_ADDRESSES=newsletter@example.org,events@example.org
+YC_ACCESS_KEY_ID=<идентификатор-статического-ключа>
+YC_SECRET_ACCESS_KEY=<секрет-статического-ключа>
 ```
 
-Без `YDS_STREAM` портал покажет результат приёма в Postbox. События «Доставлено», «Доставка задержана» и «Не доставлено» появятся после подключения потока. «Доставлено» означает, что почтовый сервер получателя подтвердил приём. [События Postbox](https://yandex.cloud/ru/docs/postbox/concepts/notification)
+`SENDER_ADDRESSES` принимает разрешённые адреса через запятую. Первый используется по умолчанию. Если список пуст, приложение берёт адрес из `SENDER_ADDRESS`. В разделе «Отправители» можно сохранить отображаемые имена для доступных адресов. Адрес выбирается при создании рассылки.
 
-### DNS для vrnctf.ru
+### Дополнительный шлюз через SMTP
 
-В [личном кабинете REG.RU](https://help.reg.ru/support/dns-servery-i-nastroyka-zony/nastroyka-resursnykh-zapisey-dns/nastroyka-resursnykh-zapisey-v-lichnom-kabinete) добавьте две записи для Easy DKIM. В поле `Subdomain` используется имя без окончания `.vrnctf.ru`.
-
-| Тип | Subdomain | Canonical name |
-| --- | --- | --- |
-| CNAME | `egtvi05q1ovo3tqmrr8v-1._domainkey` | `egtvi05q1ovo3tqmrr8v-1.dkim.pstbx.ru.` |
-| CNAME | `egtvi05q1ovo3tqmrr8v-2._domainkey` | `egtvi05q1ovo3tqmrr8v-2.dkim.pstbx.ru.` |
-
-Для SPF можно добавить TXT в корне домена (`@`) со значением `v=spf1 include:spf.postbox.yandexcloud.net ~all`, если Postbox — единственный отправитель. Если у домена уже есть SPF, добавьте `include:spf.postbox.yandexcloud.net` в существующую запись. Для начальной политики DMARC можно добавить TXT `_dmarc` со значением `v=DMARC1; p=none`. [Рекомендации Yandex Cloud](https://yandex.cloud/ru/docs/postbox/concepts/dns-records)
-
-После успешной проверки DKIM в Cloud Postbox переведите `MAIL_MODE` в `postbox` в `.env` и выполните `docker compose up -d --wait`.
-
-### Отправители и домены
-
-Укажите все доступные для рассылки адреса через запятую в `SENDER_ADDRESSES`. Например, `SENDER_ADDRESSES=mail@vrnctf.ru,events@vrnctf.ru,mail@example.org`. Первый адрес выбран по умолчанию. При пустом списке приложение использует `SENDER_ADDRESS`. После изменения примените настройки командой `docker compose up -d --wait`.
-
-Откройте раздел «Отправители» и сохраните нужные сочетания отображаемого имени и разрешённого адреса. Для одного адреса можно сохранить несколько имён. Отправителей видит только учётная запись, которая их создала. В новой рассылке выберите сохранённого отправителя в поле «От кого» или заполните это поле вручную.
-
-Для каждого нового домена заведите отдельный адрес домена в Cloud Postbox в том же каталоге Yandex Cloud, опубликуйте его DKIM-записи и дождитесь подтверждения. Адреса одного домена используют общую проверку DKIM. Для сбора событий используйте ту же конфигурацию `email-multisender`. [Адреса Postbox](https://yandex.cloud/ru/docs/postbox/concepts/glossary)
-
-### Шлюзы отправки
-
-Шлюз `devijoe-cloud` использует API Cloud Postbox с `YC_ACCESS_KEY_ID`, `YC_SECRET_ACCESS_KEY` и `SENDER_ADDRESSES`. Для `kotz1k-cloud` задайте SMTP-настройки в `.env`.
+Оставьте `SMTP_HOST` пустым, если нужен один шлюз. Для подключения второго шлюза заполните параметры SMTP и разрешённые адреса отправителей. Сервисному аккаунту SMTP нужна роль `postbox.sender` в каталоге, где подтверждён соответствующий домен. [Отправка по SMTP в Postbox](https://yandex.cloud/ru/docs/postbox/operations/send-email)
 
 ```dotenv
 SMTP_HOST=postbox.cloud.yandex.net
 SMTP_PORT=587
-SMTP_USER=
-SMTP_PASS=
-SMTP_SENDER_ADDRESSES=mail@csf-ctf.ru
+SMTP_USER=<имя-пользователя-SMTP>
+SMTP_PASS=<пароль-SMTP>
+SMTP_SENDER_ADDRESSES=alerts@example.net
 ```
 
-Для порта 587 используется обязательный STARTTLS, а для 465 TLS устанавливается сразу. Логин и пароль нужны только воркеру. Выберите шлюз в редакторе и затем адрес «От кого» из списка этого шлюза. Выбор сохраняется в черновике, шаблоне и очереди. Сервисный аккаунт SMTP должен иметь право `postbox.sender` в каталоге, где подтверждён домен отправителя. [Настройка SMTP Postbox](https://yandex.cloud/ru/docs/postbox/operations/send-email)
+Порт 587 использует обязательный STARTTLS, а порт 465 устанавливает TLS сразу. В разделе «Шлюзы» видны протокол, сервер и разрешённые адреса. Там же можно назначить шлюз по умолчанию для своей учётной записи. При недоступности выбранного шлюза портал подставит основной.
 
-В разделе «Шлюзы» видны сервер, протокол, шифрование, разрешённые отправители, конфигурация Postbox и наличие потока событий. Там же можно выбрать шлюз по умолчанию для своей учётной записи. Он подставляется в новые рассылки. Если этот шлюз отключён или у него нет доступных адресов, портал подставит `devijoe-cloud`.
+### События доставки
 
-При закомментированном `SMTP_HOST` шлюз `kotz1k-cloud` отключён. После изменения параметров пересоздайте контейнеры приложения командой `docker compose up -d --wait`.
+Создайте поток Yandex Data Streams и настройте отправку в него событий из конфигурации Postbox. Для отслеживания доставки используйте события `SEND`, `DELIVERY`, `DELIVERY_DELAY` и `BOUNCE`. Для обработки жалоб и отписок добавьте `COMPLAINT` и `SUBSCRIPTION`. Выдайте сервисному аккаунту приложения роль `yds.viewer` на ресурс с потоком. [Конфигурация Postbox](https://yandex.cloud/ru/docs/postbox/operations/create-configuration) · [Права Data Streams](https://yandex.cloud/ru/docs/data-streams/security/)
 
-Если для SMTP нужна отдельная конфигурация Postbox, задайте `SMTP_POSTBOX_CONFIGURATION` в том же каталоге, что и адрес отправителя. Для обновления статусов укажите `SMTP_YDS_STREAM`. При использовании другого сервисного аккаунта для чтения потока задайте также `SMTP_YDS_ACCESS_KEY_ID` и `SMTP_YDS_SECRET_ACCESS_KEY`. SMTP подтверждает приём письма. Статусы доставки и жалобы приходят через поток событий. [Уведомления Postbox](https://yandex.cloud/ru/docs/postbox/concepts/notification)
+```dotenv
+POSTBOX_CONFIGURATION=<имя-конфигурации-postbox>
+YDS_STREAM=/ru-central1/<id-каталога>/<id-базы-yds>/<имя-потока>
+```
+
+Скопируйте полный путь потока из настроек подключения Data Streams. Если SMTP использует отдельную конфигурацию и поток, задайте `SMTP_POSTBOX_CONFIGURATION` и `SMTP_YDS_STREAM`. Для доступа к отдельному потоку с другим статическим ключом укажите оба параметра `SMTP_YDS_ACCESS_KEY_ID` и `SMTP_YDS_SECRET_ACCESS_KEY`. Без потока приложение показывает результат приёма отправки шлюзом. Статус «Доставлено» появляется после подтверждения от сервера получателя. [События Postbox](https://yandex.cloud/ru/docs/postbox/concepts/notification)
+
+## Развёртывание с HTTPS
+
+Выберите имя веб-портала и направьте его DNS-запись `A` на сервер. Если на сервере настроен IPv6, можно также добавить запись `AAAA`. В `.env` задайте публичный HTTPS-адрес. Он используется для ссылок отписки и обратного вызова OIDC.
+
+```dotenv
+PUBLIC_BASE_URL=https://mailer.example.org
+COOKIE_SECURE=true
+```
+
+Если HTTPS уже обслуживает внешний прокси, используйте базовый `compose.yaml` и направьте прокси на опубликованный порт Nginx. Для прокси на том же сервере по умолчанию это `127.0.0.1:8080`. Передавайте исходный заголовок `Host`. Для определения IP клиента настройте `real_ip` на адрес доверенного прокси. [Конфигурация Nginx](deploy/nginx.conf)
+
+Для автономной установки можно использовать Caddy из `compose.production.yaml`. Замените имя сайта в `deploy/Caddyfile` на свой домен и откройте входящий TCP-порт 443. В этом профиле Caddy получает сертификат через проверку TLS-ALPN-01, а Nginx доступен из сети контейнеров. Сертификаты хранятся в томе `caddy-data`. [Автоматический HTTPS в Caddy](https://caddyserver.com/docs/automatic-https)
+
+Для профиля с Caddy добавьте в `.env` следующую строку. На Linux и macOS разделитель путей по умолчанию — двоеточие.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.production.yaml
+```
+
+После подтверждения доменов и настройки ключей переключите `.env` на `MAIL_MODE=postbox` и примените конфигурацию.
+
+```sh
+docker compose up -d --build --wait
+```
+
+Для первичной проверки используйте адреса симулятора Postbox. Отправьте тестовые письма на `success@simulator.pstbx.ru` и `spam@simulator.pstbx.ru` и проверьте события в истории рассылки. [Симулятор Postbox](https://yandex.cloud/ru/docs/postbox/concepts/mail-simulator)
 
 ## Работа с письмами
 
@@ -172,9 +187,9 @@ scrape_configs:
 
 Для `METRICS_TOKEN` настройте `authorization.credentials_file` в задании сбора. `multisender_mail_deliveries` показывает количество сохранённых записей по статусу, причине исключения, шлюзу, отправителю и домену. Адреса получателей в метки не попадают. Счётчик по статусу может уменьшиться при смене статуса или удалении рассылки. Отдельно доступны HTTP-запросы и задержки, состояние пулов PostgreSQL и Redis, метрики Go и процесса. [Конфигурация Prometheus](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
 
-## Развёртывание
+## Обслуживание и тесты
 
-Nginx публикуется на `127.0.0.1:8080`. Для доступа снаружи разместите HTTPS-прокси перед ним, передайте исходный `Host` и установите `COOKIE_SECURE=true`. Если нужен отдельный учёт IP за внешним прокси, настройте `real_ip` в [конфигурации Nginx](deploy/nginx.conf) для доверенного адреса этого прокси. PostgreSQL и Redis подключены к внутренней сети Docker Compose. Данные хранятся в именованных томах.
+PostgreSQL и Redis подключены к внутренней сети Docker Compose. При переносе установки сохраните `.env` и данные именованных томов. Если файлы изображений хранятся в S3, включите бакет в план резервного копирования.
 
 PostgreSQL хранит письма, адресатов, состояния очереди и позиции чтения Data Streams. Redis хранит сессии и счётчики попыток входа. Приложение применяет SQL-миграции при запуске. Просмотр журналов доступен через `docker compose logs -f web worker nginx`.
 
