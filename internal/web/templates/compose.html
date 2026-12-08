@@ -110,8 +110,13 @@
             </select>
             <label class="sr-only" for="editor-font">Шрифт</label>
             <select id="editor-font" data-command="fontName">
-              <option value="Arial, sans-serif">Arial</option><option value="Verdana, sans-serif">Verdana</option><option value="Georgia, serif">Georgia</option><option value="Times New Roman, serif">Times New Roman</option><option value="Courier New, monospace">Courier New</option>
+              <optgroup label="Стандартные">
+                <option value="Arial, sans-serif">Arial</option><option value="Verdana, sans-serif">Verdana</option><option value="Georgia, serif">Georgia</option><option value="Times New Roman, serif">Times New Roman</option><option value="Courier New, monospace">Courier New</option>
+              </optgroup>
+              <optgroup label="Загруженные" id="custom-font-options" hidden></optgroup>
             </select>
+            <button type="button" class="tool-button" id="choose-font" title="WOFF2, WOFF, TTF или OTF, до 2 МиБ">Загрузить шрифт</button>
+            <input id="editor-font-file" type="file" accept=".woff2,.woff,.ttf,.otf" hidden>
             <label class="sr-only" for="editor-size">Размер шрифта</label>
             <select id="editor-size" data-command="fontSize">
               <option value="2">Мелкий</option><option value="3" selected>Обычный</option><option value="4">Крупный</option><option value="5">Очень крупный</option><option value="6">Большой заголовок</option>
@@ -138,18 +143,28 @@
             <button type="button" data-command="redo" title="Повторить" aria-label="Повторить">↷</button>
           </div>
         </div>
+        <div class="format-toolbar" id="html-toolbar" role="group" aria-label="Вставка HTML" hidden>
+          <div class="format-tools">
+            <button type="button" data-source="bold">Жирный</button>
+            <button type="button" data-source="italic">Курсив</button>
+            <button type="button" data-source="heading">Заголовок</button>
+            <button type="button" data-source="table">Таблица</button>
+            <button type="button" data-source="stylesheet" title="Вставить таблицу стилей CSS">Стили CSS</button>
+          </div>
+        </div>
         <div class="toolbar">
           <button type="button" class="tool-button" id="choose-image">Загрузить изображение</button>
           <button type="button" class="tool-button" id="choose-library">Из библиотеки</button>
           <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif" hidden>
           <details class="emoji-picker">
             <summary class="tool-button">Эмодзи</summary>
-            <div class="emoji-grid">
-              <button type="button" aria-label="Улыбка">😊</button><button type="button" aria-label="Привет">👋</button>
-              <button type="button" aria-label="Праздник">🎉</button><button type="button" aria-label="Огонь">🔥</button>
-              <button type="button" aria-label="Сердце">❤️</button><button type="button" aria-label="Звезда">⭐</button>
-              <button type="button" aria-label="Молния">⚡</button><button type="button" aria-label="Ракета">🚀</button>
-              <button type="button" aria-label="Письмо">✉️</button><button type="button" aria-label="Галочка">✅</button>
+            <div class="emoji-panel">
+              <input type="search" data-emoji-search placeholder="Найти эмодзи" aria-label="Найти эмодзи" maxlength="80">
+              <div class="emoji-categories" data-emoji-categories role="group" aria-label="Категории эмодзи"></div>
+              <label class="inline-check"><input type="checkbox" data-emoji-variants> Варианты оттенков кожи</label>
+              <p class="hint" data-emoji-status role="status">Загружаем эмодзи…</p>
+              <div class="emoji-grid" data-emoji-grid role="group" aria-label="Эмодзи"></div>
+              <button type="button" class="tool-button" data-emoji-more hidden>Показать ещё</button>
             </div>
           </details>
         </div>
@@ -158,6 +173,7 @@
           aria-labelledby="editor-title" data-placeholder="Напишите текст письма…" hidden></div>
       </div>
       <p id="editor-feedback" class="hint" aria-live="polite">Можно вставить изображение из буфера обмена.</p>
+      <p id="font-feedback" class="hint" role="status" hidden></p>
       <div id="editor-images" class="editor-images" aria-label="Изображения в письме" hidden></div>
     </div>
 

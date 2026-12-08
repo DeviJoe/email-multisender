@@ -112,7 +112,12 @@ func (a *App) Handler() http.Handler {
 		panic(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(assets)))
+	static := http.StripPrefix("/static/", http.FileServerFS(assets))
+	mux.Handle("GET /static/", static)
+	mux.HandleFunc("GET /static/emoji-data.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		static.ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /login", a.login)
 	mux.HandleFunc("POST /login", a.login)
@@ -137,6 +142,14 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /campaigns/{id}/preview", a.authenticated(a.historyPreview))
 	mux.HandleFunc("POST /preview", a.authenticated(a.preview))
 	mux.HandleFunc("POST /editor/convert", a.authenticated(a.convertEditor))
+	mux.HandleFunc("GET /fonts", a.authenticated(a.fonts))
+	mux.HandleFunc("POST /fonts", a.authenticated(a.uploadFont))
+	mux.HandleFunc("GET /fonts/file/{id}", a.requireSession(func(w http.ResponseWriter, r *http.Request, user session) {
+		a.serveFont(w, r, user.ID)
+	}, true))
+	mux.HandleFunc("GET /fonts/public/{id}", func(w http.ResponseWriter, r *http.Request) {
+		a.serveFont(w, r, 0)
+	})
 	mux.HandleFunc("GET /images", a.authenticated(a.images))
 	mux.HandleFunc("POST /images", a.authenticated(a.uploadImage))
 	mux.HandleFunc("POST /images/{id}/delete", a.authenticated(a.deleteImage))

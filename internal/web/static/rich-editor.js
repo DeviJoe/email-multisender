@@ -3,11 +3,13 @@ function createRichEditor(form, convert, showError) {
   const format = form.elements.format;
   const visual = form.elements.visual_editor;
   const toolbar = document.querySelector("#format-toolbar");
+  const sourceTools = document.querySelector("#html-toolbar");
   const button = document.querySelector("#visual-mode");
   const editable = document.querySelector("#rich-body");
   const group = button.closest("fieldset");
   let current = format.value;
   let previousMarkdown;
+  let previousHTML;
   let selection;
   let changing = false;
   let active = false;
@@ -26,6 +28,8 @@ function createRichEditor(form, convert, showError) {
     current = format.value = target;
     visual.value = active ? "on" : "";
     source.hidden = active;
+    sourceTools.hidden = active || target !== "html";
+    source.classList.toggle("source-code", target === "html");
     editable.hidden = toolbar.hidden = !active;
     group.classList.toggle("visual-mode", active);
     button.setAttribute("aria-pressed", String(active));
@@ -43,6 +47,7 @@ function createRichEditor(form, convert, showError) {
     let next = source.value;
     const original = next;
     const sameMarkdown = previousMarkdown?.html === next;
+    const sameHTML = previousHTML?.visual === next;
     const templated = form.elements.templated.checked;
     if (target === "markdown" && current === "html" && next.trim() && !templated && !sameMarkdown &&
         !window.confirm("Преобразовать письмо в Markdown? Шрифты, цвета и выравнивание будут сброшены.")) {
@@ -58,6 +63,11 @@ function createRichEditor(form, convert, showError) {
       if (source.value !== original || form.elements.templated.checked !== templated) return;
       if (current === "markdown" && target === "html" && !templated) {
         previousMarkdown = { body: original, html: next };
+      }
+      if (current === "html" && target === "html" && visualMode) {
+        previousHTML = { source: original, visual: next };
+      } else if (active && target === "html" && sameHTML) {
+        next = previousHTML.source;
       }
       source.value = next;
       setMode(target, visualMode);
@@ -90,20 +100,25 @@ function createRichEditor(form, convert, showError) {
       currentSelection.selectAllChildren(editable);
       currentSelection.collapseToEnd();
     }
-    document.execCommand("styleWithCSS", false, true);
+    if (name !== "undo" && name !== "redo") document.execCommand("styleWithCSS", false, true);
     document.execCommand(name, false, value);
     synchronize();
     savedSelection();
   }
 
   button.hidden = false;
+  sourceTools.hidden = current !== "html";
+  source.classList.toggle("source-code", current === "html");
   button.disabled = form.elements.templated.checked;
   button.addEventListener("click", () => changeMode("html", true));
   for (const input of format) {
     input.addEventListener("change", () => changeMode(input.value, false));
+    input.addEventListener("click", () => {
+      if (active && input.value === current) changeMode(input.value, false);
+    });
   }
   form.elements.templated.addEventListener("change", () => {
-    if (active && form.elements.templated.checked) setMode("html", false);
+    if (active && form.elements.templated.checked) changeMode("html", false);
     button.disabled = form.elements.templated.checked;
     if (button.disabled) button.title = "Шаблоны редактируются в исходном коде";
     else button.removeAttribute("title");
@@ -144,6 +159,40 @@ function createRichEditor(form, convert, showError) {
     if (!name) return;
     if (name === "align") command(event.target.value);
     else command(name, event.target.value);
+  });
+
+  const table = '<table class="email-table" cellpadding="8" cellspacing="0" style="border-collapse: collapse;">\n' +
+    '  <thead><tr><th>Название</th><th>Значение</th></tr></thead>\n' +
+    '  <tbody><tr><td>Пункт</td><td>Описание</td></tr></tbody>\n</table>';
+  const stylesheet = '<style>\n  .email-title { color: #233554; font-size: 24px; }\n' +
+    '  .email-table { width: 100%; }\n' +
+    '  .email-table th, .email-table td { border: 1px solid #d5dce7; padding: 8px; }\n</style>\n';
+  const tags = { bold: "strong", italic: "em", heading: "h2" };
+  sourceTools.addEventListener("click", event => {
+    const control = event.target.closest("button[data-source]");
+    if (!control || current !== "html" || active) return;
+    let start = source.selectionStart;
+    let end = source.selectionEnd;
+    let value;
+    const action = control.dataset.source;
+    if (action === "stylesheet") {
+      const endOfHead = source.value.search(/<\/head\s*>/i);
+      start = end = Math.max(0, endOfHead);
+      value = stylesheet;
+    } else if (action === "table") {
+      value = table;
+    } else {
+      const tag = tags[action];
+      const text = source.value.slice(start, end) || (action === "heading" ? "Заголовок" : "Текст");
+      const attrs = action === "heading" ? ' class="email-title"' : "";
+      value = "<" + tag + attrs + ">" + text + "</" + tag + ">";
+    }
+    source.focus();
+    source.setSelectionRange(start, end);
+    if (!document.execCommand("insertText", false, value)) {
+      source.setRangeText(value, start, end, "end");
+      notify();
+    }
   });
 
   if (visual.value === "on" && !form.elements.templated.checked) changeMode("html", true);

@@ -356,28 +356,35 @@ textarea { min-height: 3rem; resize: vertical; }
   min-height: 10.5rem;
   line-height: 1.6;
 }
-.toolbar { display: flex; flex-wrap: wrap; gap: .15rem; align-items: center; padding: .28rem .4rem; border-bottom: 1px solid var(--line); background: var(--surface-soft); border-radius: 7px 7px 0 0; }
+.editor textarea.source-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88rem; }
+.toolbar { position: relative; display: flex; flex-wrap: wrap; gap: .15rem; align-items: center; padding: .28rem .4rem; border-bottom: 1px solid var(--line); background: var(--surface-soft); border-radius: 7px 7px 0 0; }
 .tool-button { padding: .3rem .46rem; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: .83rem; }
 .tool-button:hover { background: var(--hover); color: var(--ink); }
-.emoji-picker { position: relative; }
 .emoji-picker summary { display: block; }
 .emoji-picker summary::-webkit-details-marker { display: none; }
-.emoji-grid {
+.emoji-panel {
   position: absolute;
-  z-index: 2;
-  inset-inline-end: 0;
-  width: min(12rem, 62vw);
+  z-index: 3;
+  inset-inline-start: .4rem;
+  inset-block-start: 100%;
+  width: min(25rem, calc(100% - .8rem));
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: .12rem;
-  padding: .3rem;
+  gap: .45rem;
+  padding: .65rem;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
   box-shadow: var(--shadow-raised);
 }
-.emoji-grid button { background: transparent; border: 0; border-radius: 5px; padding: .28rem .16rem; }
-.emoji-grid button:hover { background: var(--hover); }
+.emoji-panel > label.inline-check { margin: 0; font-size: .79rem; }
+.emoji-panel > input[type="search"] { min-height: 2rem; font-size: .85rem; }
+.emoji-categories { display: flex; flex-wrap: wrap; gap: .14rem; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.1rem, 1fr)); gap: .1rem; max-height: 15rem; overflow-y: auto; overscroll-behavior: contain; }
+.emoji-panel button { background: transparent; border: 0; border-radius: 5px; }
+.emoji-grid button { min-height: 2.1rem; font-size: 1.15rem; }
+.emoji-categories button { min-width: 1.9rem; min-height: 1.9rem; }
+.emoji-panel button:hover { background: var(--hover); }
+.emoji-categories button[aria-pressed="true"] { background: var(--accent-soft); }
 
 .button {
   display: inline-flex;

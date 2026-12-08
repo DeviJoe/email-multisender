@@ -289,13 +289,21 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 		TestMessage: isTest, ScheduledAt: scheduledAt,
 	}
 	campaignInput.Images = body.Images
+	if err := a.setCampaignFonts(r, &campaignInput, user.ID); err != nil {
+		if errors.Is(err, store.ErrMissingFont) {
+			invalid(err.Error())
+		} else {
+			a.internalError(w, err)
+		}
+		return
+	}
 	campaignInput.SourceFormat, campaignInput.SourceBody = input.Format, input.Body
 	if input.Templated {
 		campaignInput.SourceTemplate = &store.TemplateSource{Subject: input.Subject, Variables: input.Variables}
 	}
 	id, err := a.Store.Enqueue(r.Context(), user.ID, campaignInput)
 	switch {
-	case errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage):
+	case errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage), errors.Is(err, store.ErrMissingFont):
 		invalid(err.Error())
 	case err != nil:
 		a.internalError(w, err)

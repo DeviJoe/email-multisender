@@ -38,6 +38,7 @@ type CampaignInput struct {
 	To, Bcc                  []string
 	Groups, BccGroups        []int64
 	Images                   []uuid.UUID
+	PublicFonts              []uuid.UUID
 	SourceFormat, SourceBody string
 	SourceTemplate           *TemplateSource
 }
@@ -92,6 +93,17 @@ func (s Store) Enqueue(ctx context.Context, owner int64, input CampaignInput) (i
 		}
 		if result.RowsAffected() != int64(len(input.Images)) {
 			return 0, ErrMissingImage
+		}
+	}
+
+	if len(input.PublicFonts) > 0 {
+		result, err := tx.Exec(ctx, "UPDATE editor_fonts SET published = true WHERE owner_id = $1 AND id = ANY($2)",
+			owner, input.PublicFonts)
+		if err != nil {
+			return 0, err
+		}
+		if result.RowsAffected() != int64(len(input.PublicFonts)) {
+			return 0, ErrMissingFont
 		}
 	}
 

@@ -115,6 +115,13 @@ func Render(format, source string) (Body, error) {
 		}
 		source = rendered.String()
 	case "html":
+		if strings.Contains(strings.ToLower(source), "<style") {
+			inlined, err := inlineEmailStyles(source)
+			if err != nil {
+				return Body{}, err
+			}
+			source = inlined
+		}
 	default:
 		return Body{}, errors.New("выберите Markdown или HTML")
 	}

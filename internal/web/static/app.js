@@ -460,6 +460,7 @@ if (form) {
     upload(file);
   });
   const rich = createRichEditor(form, convertEditor, editorError);
+  createEditorFonts(csrf, editorError);
   rich.editable.addEventListener("paste", async (event) => {
     event.preventDefault();
     const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));
@@ -504,12 +505,7 @@ if (form) {
     clearTimeout(refreshTimer);
     updatePreview();
   });
-  const emoji = document.querySelector(".emoji-picker");
-  emoji.addEventListener("click", (event) => {
-    if (event.target.tagName !== "BUTTON") return;
-    emoji.open = false;
-    insert(event.target.textContent);
-  });
+  createEmojiPicker(document.querySelector(".emoji-picker"), insert);
   applyGateway();
   showEditorImages();
   updatePreview();

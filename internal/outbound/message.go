@@ -58,6 +58,12 @@ func message(job store.Job, images []store.Image, now time.Time, headers textpro
 			return nil, err
 		}
 	}
+	if strings.HasPrefix(htmlBody, "<style>@font-face{") {
+		head, body, found := strings.Cut(htmlBody, "</style>")
+		if found {
+			htmlBody = `<!doctype html><html><head><meta charset="utf-8">` + head + "</style></head><body>" + body + "</body></html>"
+		}
+	}
 	if len(inline) == 0 {
 		if err := writePart(alternative, "text/html; charset=UTF-8", "", []byte(htmlBody)); err != nil {
 			return nil, err

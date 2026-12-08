@@ -75,7 +75,7 @@ func apiStoreError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		apiError(w, http.StatusNotFound, "Запись не найдена.")
-	case errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage):
+	case errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage), errors.Is(err, store.ErrMissingFont):
 		apiError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		slog.Error("api request", "error", err)
@@ -274,6 +274,10 @@ func (a *App) apiEnqueue(w http.ResponseWriter, r *http.Request, user store.Acco
 		Subject: value.Subject, HTML: body.HTML, Text: body.Text, Newsletter: newsletter, ScheduledAt: value.ScheduledAt,
 	}
 	input.Images = body.Images
+	if err := a.setCampaignFonts(r, &input, user.ID); err != nil {
+		apiStoreError(w, err)
+		return
+	}
 	input.SourceFormat, input.SourceBody = value.Format, value.Body
 	id, err := a.Store.Enqueue(r.Context(), user.ID, input)
 	if err != nil {
