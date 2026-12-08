@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 type Stream struct {
@@ -28,7 +28,7 @@ type shardCursor struct {
 func (s Stream) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := s.consumeAsLeader(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("delivery events", "error", err)
+			slog.Error("delivery events", "stream", s.Name, "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -44,7 +44,7 @@ func (s Stream) consumeAsLeader(ctx context.Context) error {
 		return err
 	}
 	var locked bool
-	err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(811295608)").Scan(&locked)
+	err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 811295608))", s.Name).Scan(&locked)
 	if err != nil || !locked {
 		conn.Release()
 		return err
@@ -84,7 +84,7 @@ func (s Stream) consumeAsLeader(ctx context.Context) error {
 				continue
 			}
 			if err := s.read(ctx, shard, cursor); err != nil && ctx.Err() == nil {
-				slog.Error("read delivery events", "shard", shard, "error", err)
+				slog.Error("read delivery events", "stream", s.Name, "shard", shard, "error", err)
 			}
 		}
 		select {
