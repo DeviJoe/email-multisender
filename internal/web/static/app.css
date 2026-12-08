@@ -197,6 +197,25 @@ button, select, summary { cursor: pointer; }
 .card-heading { border-bottom: 1px solid var(--line); }
 .compose-heading h2 { display: flex; align-items: center; min-block-size: var(--compact-button-height); }
 .card-footer { border-top: 1px solid var(--line); justify-content: flex-end; }
+.gateway-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 1.25rem;
+}
+.gateway-parameters {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr);
+  gap: .6rem 1rem;
+  margin: 0;
+  padding: 1rem var(--panel-padding);
+  font-size: .88rem;
+  overflow-wrap: anywhere;
+}
+.gateway-parameters dt { color: var(--muted); }
+.gateway-parameters dd { margin: 0; }
+.gateway-parameters dd > span { display: block; }
+.gateway-footer { justify-content: flex-start; min-block-size: calc(var(--compact-button-height) + 1.9rem + 1px); }
 
 .form-section { padding: 1.1rem var(--panel-padding); }
 .form-section h2 { margin-bottom: .75rem; }

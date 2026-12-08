@@ -15,7 +15,10 @@ import (
 	"github.com/DeviJoe/email-multisender/internal/store"
 )
 
-const smtpDeliveryHeader = "X-Multisender-Delivery-ID"
+const (
+	SMTPSPort          = 465
+	smtpDeliveryHeader = "X-Multisender-Delivery-ID"
+)
 
 type SMTPSender struct {
 	Host, User, Password         string
@@ -31,7 +34,7 @@ func (s SMTPSender) Send(ctx context.Context, job store.Job, images []store.Imag
 
 func (s SMTPSender) send(ctx context.Context, job store.Job, images []store.Image, tlsConfig *tls.Config) store.Outcome {
 	if !slices.Contains(s.Addresses, job.SenderAddress) {
-		return store.Outcome{Status: "failed", Detail: "Адрес отправителя не разрешён для kotz1k."}
+		return store.Outcome{Status: "failed", Detail: "Адрес отправителя не разрешён для шлюза SMTP."}
 	}
 	if !addUnsubscribeLink(&job, s.PublicBaseURL) {
 		return store.Outcome{Status: "failed", Detail: "Для ссылки отписки укажите PUBLIC_BASE_URL."}
@@ -61,7 +64,7 @@ func (s SMTPSender) send(ctx context.Context, job store.Job, images []store.Imag
 	defer stop()
 
 	var connection net.Conn = conn
-	if s.Port == 465 {
+	if s.Port == SMTPSPort {
 		connection = tls.Client(conn, tlsConfig)
 	}
 	client, err := smtp.NewClient(connection, s.Host)
@@ -69,7 +72,7 @@ func (s SMTPSender) send(ctx context.Context, job store.Job, images []store.Imag
 		return smtpFailure(job, "подключение", err, false)
 	}
 	defer client.Close()
-	if s.Port != 465 {
+	if s.Port != SMTPSPort {
 		// Require TLS even if the server advertises cleartext authentication.
 		if err := client.StartTLS(tlsConfig); err != nil {
 			return smtpFailure(job, "STARTTLS", err, false)

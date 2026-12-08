@@ -13,40 +13,46 @@ import (
 
 var smtpHostname = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
 
-func smtpAddresses() ([]string, error) {
-	addresses, err := content.Addresses(os.Getenv("SMTP_SENDER_ADDRESSES"))
-	if err != nil {
-		return nil, fmt.Errorf("SMTP_SENDER_ADDRESSES: %w", err)
-	}
-	return addresses, nil
+type smtpConnection struct {
+	Host, Configuration string
+	Port                int
+	Addresses           []string
 }
 
-func configuredSMTP(baseURL string) (*outbound.SMTPSender, error) {
+func configuredSMTPConnection() (smtpConnection, error) {
+	addresses, err := content.Addresses(os.Getenv("SMTP_SENDER_ADDRESSES"))
+	if err != nil {
+		return smtpConnection{}, fmt.Errorf("SMTP_SENDER_ADDRESSES: %w", err)
+	}
 	host := os.Getenv("SMTP_HOST")
 	if host == "" {
-		return nil, nil
+		return smtpConnection{Addresses: addresses}, nil
 	}
 	if !smtpHostname.MatchString(host) {
-		return nil, errors.New("SMTP_HOST должен содержать имя хоста без схемы и порта")
+		return smtpConnection{}, errors.New("SMTP_HOST должен содержать имя хоста без схемы и порта")
 	}
 	port, err := strconv.Atoi(env("SMTP_PORT", "587"))
 	if err != nil || port < 1 || port > 65535 {
-		return nil, errors.New("SMTP_PORT должен быть от 1 до 65535")
+		return smtpConnection{}, errors.New("SMTP_PORT должен быть от 1 до 65535")
+	}
+	configuration := os.Getenv("SMTP_POSTBOX_CONFIGURATION")
+	if !content.ValidHeader(configuration, 128) {
+		return smtpConnection{}, errors.New("SMTP_POSTBOX_CONFIGURATION должен занимать одну строку до 128 символов")
+	}
+	return smtpConnection{Host: host, Port: port, Addresses: addresses, Configuration: configuration}, nil
+}
+
+func configuredSMTP(baseURL string) (*outbound.SMTPSender, error) {
+	connection, err := configuredSMTPConnection()
+	if err != nil || connection.Host == "" {
+		return nil, err
 	}
 	user, password := os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASS")
 	if user == "" || password == "" {
 		return nil, errors.New("для SMTP_HOST задайте SMTP_USER и SMTP_PASS")
 	}
-	addresses, err := smtpAddresses()
-	if err != nil {
-		return nil, err
-	}
-	configuration := os.Getenv("SMTP_POSTBOX_CONFIGURATION")
-	if !content.ValidHeader(configuration, 128) {
-		return nil, errors.New("SMTP_POSTBOX_CONFIGURATION должен занимать одну строку до 128 символов")
-	}
 	return &outbound.SMTPSender{
-		Host: host, Port: port, User: user, Password: password, Addresses: addresses,
-		Configuration: configuration, PublicBaseURL: baseURL,
+		Host: connection.Host, Port: connection.Port, User: user, Password: password, Addresses: connection.Addresses,
+		Configuration: connection.Configuration, PublicBaseURL: baseURL,
 	}, nil
 }

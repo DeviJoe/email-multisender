@@ -1,0 +1,34 @@
+{{define "gateways"}}
+<div class="gateway-grid">
+  {{range .GatewayDetails}}
+  <section class="card">
+    <div class="card-heading">
+      <h2>{{gatewayName .ID}}</h2>
+      {{if .Endpoint}}
+      <span class="badge state-accepted">Включён</span>
+      {{else}}
+      <span class="badge">Отключён</span>
+      {{end}}
+    </div>
+    <dl class="gateway-parameters">
+      <dt>Подключение</dt><dd>{{.Protocol}}</dd>
+      <dt>Сервер</dt><dd>{{if .Endpoint}}<code>{{.Endpoint}}</code>{{else}}Не задан{{end}}</dd>
+      <dt>Шифрование</dt><dd>{{if .Encryption}}{{.Encryption}}{{else}}—{{end}}</dd>
+      <dt>Разрешённые отправители</dt>
+      <dd>{{range .Addresses}}<span>{{.}}</span>{{else}}Нет адресов{{end}}</dd>
+      <dt>Конфигурация Postbox</dt><dd>{{if .Configuration}}{{.Configuration}}{{else}}По умолчанию в Postbox{{end}}</dd>
+      <dt>Статусы доставки</dt>
+      <dd>{{if not .Endpoint}}—{{else if .TrackingEnabled}}Настроен поток событий{{else}}Только подтверждение приёма{{end}}</dd>
+    </dl>
+    {{if .Default}}
+    <div class="card-footer gateway-footer"><span class="badge state-sending">По умолчанию</span></div>
+    {{else if and .Endpoint .Addresses}}
+    <form class="card-footer gateway-footer" method="post" action="/gateways/default">
+      <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+      <button class="button secondary compact" name="gateway" value="{{.ID}}" type="submit">Сделать шлюзом по умолчанию</button>
+    </form>
+    {{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}

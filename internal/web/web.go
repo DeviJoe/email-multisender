@@ -12,26 +12,24 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/redis/go-redis/v9"
 )
 
 //go:embed templates/*.html static/*
 var files embed.FS
 
 type App struct {
-	Store                                store.Store
-	Redis                                *redis.Client
-	SenderAddresses, SMTPSenderAddresses []string
-	SMTPEnabled, SMTPTrackingEnabled     bool
-	Mode                                 string
-	TrackingEnabled                      bool
-	SecureCookie                         bool
-	Location                             *time.Location
-	PublicBaseURL                        string
-	BatchSize                            int
-	SendInterval                         time.Duration
-	BatchPause                           time.Duration
+	Store         store.Store
+	Redis         *redis.Client
+	Postbox, SMTP GatewayConfig
+	Mode          string
+	SecureCookie  bool
+	Location      *time.Location
+	PublicBaseURL string
+	BatchSize     int
+	SendInterval  time.Duration
+	BatchPause    time.Duration
 
 	templates *template.Template
 }
@@ -47,6 +45,7 @@ type page struct {
 	Page, Title, Error, Login, Mode string
 	SenderAddresses                 []string
 	Gateways                        []gatewayOption
+	GatewayDetails                  []gatewayDetails
 	SavedMessages                   []store.SavedMessage
 	Notice                          string
 	TestCampaignID                  int64
@@ -140,6 +139,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /groups", a.authenticated(a.saveGroup))
 	mux.HandleFunc("POST /groups/{id}", a.authenticated(a.saveGroup))
 	mux.HandleFunc("GET /senders", a.authenticated(a.senders))
+	mux.HandleFunc("GET /gateways", a.authenticated(a.gateways))
+	mux.HandleFunc("POST /gateways/default", a.authenticated(a.saveDefaultGateway))
 	mux.HandleFunc("GET /senders/{id}", a.authenticated(a.senders))
 	mux.HandleFunc("POST /senders", a.authenticated(a.saveSender))
 	mux.HandleFunc("POST /senders/{id}", a.authenticated(a.saveSender))
@@ -177,10 +178,8 @@ func (a *App) health(w http.ResponseWriter, r *http.Request) {
 func (a *App) render(w http.ResponseWriter, code int, data page) {
 	data.SenderAddresses = a.allSenderAddresses()
 	data.Mode = a.Mode
-	data.TrackingEnabled = a.TrackingEnabled
-	if data.Campaign.Gateway == store.GatewayKotz1k {
-		data.TrackingEnabled = a.SMTPTrackingEnabled
-	}
+	gateway := a.gatewayConfig(data.Campaign.Gateway)
+	data.TrackingEnabled = a.Mode == "postbox" && gateway.Endpoint != "" && gateway.TrackingEnabled
 	data.Zone = a.Location.String()
 	var result bytes.Buffer
 	if err := a.templates.ExecuteTemplate(&result, "base.html", data); err != nil {

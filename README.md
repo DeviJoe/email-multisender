@@ -73,19 +73,21 @@ YDS_STREAM=/ru-central1/<folder-id>/<database-id>/postbox-events
 
 ### Шлюзы отправки
 
-Шлюз `devijoe-cloud` использует API Cloud Postbox с существующими `YC_ACCESS_KEY_ID`, `YC_SECRET_ACCESS_KEY` и `SENDER_ADDRESSES`. Для `kotz1k` укажите SMTP-настройки в `.env`:
+Шлюз `devijoe-cloud` использует API Cloud Postbox с `YC_ACCESS_KEY_ID`, `YC_SECRET_ACCESS_KEY` и `SENDER_ADDRESSES`. Для `kotz1k-cloud` задайте SMTP-настройки в `.env`.
 
 ```dotenv
 SMTP_HOST=postbox.cloud.yandex.net
 SMTP_PORT=587
 SMTP_USER=
 SMTP_PASS=
-SMTP_SENDER_ADDRESSES=kotz1k@vrnctf.ru
+SMTP_SENDER_ADDRESSES=mail@csf-ctf.ru
 ```
 
 Для порта 587 используется обязательный STARTTLS, а для 465 TLS устанавливается сразу. Логин и пароль нужны только воркеру. Выберите шлюз в редакторе и затем адрес «От кого» из списка этого шлюза. Выбор сохраняется в черновике, шаблоне и очереди. Сервисный аккаунт SMTP должен иметь право `postbox.sender` в каталоге, где подтверждён домен отправителя. [Настройка SMTP Postbox](https://yandex.cloud/ru/docs/postbox/operations/send-email)
 
-При закомментированном `SMTP_HOST` шлюз `kotz1k` отключён. После изменения параметров пересоздайте контейнеры приложения командой `docker compose up -d --wait`.
+В разделе «Шлюзы» видны сервер, протокол, шифрование, разрешённые отправители, конфигурация Postbox и наличие потока событий. Там же можно выбрать шлюз по умолчанию для своей учётной записи. Он подставляется в новые рассылки. Если этот шлюз отключён или у него нет доступных адресов, портал подставит `devijoe-cloud`.
+
+При закомментированном `SMTP_HOST` шлюз `kotz1k-cloud` отключён. После изменения параметров пересоздайте контейнеры приложения командой `docker compose up -d --wait`.
 
 Если для SMTP нужна отдельная конфигурация Postbox, задайте `SMTP_POSTBOX_CONFIGURATION` в том же каталоге, что и адрес отправителя. Для обновления статусов укажите `SMTP_YDS_STREAM`. При использовании другого сервисного аккаунта для чтения потока задайте также `SMTP_YDS_ACCESS_KEY_ID` и `SMTP_YDS_SECRET_ACCESS_KEY`. SMTP подтверждает приём письма. Статусы доставки и жалобы приходят через поток событий. [Уведомления Postbox](https://yandex.cloud/ru/docs/postbox/concepts/notification)
 

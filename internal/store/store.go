@@ -75,6 +75,20 @@ func (s Store) CreateAccount(ctx context.Context, username, hash string) error {
 	return err
 }
 
+func (s Store) DefaultGateway(ctx context.Context, owner int64) (string, error) {
+	var gateway string
+	err := s.DB.QueryRow(ctx, "SELECT default_gateway FROM accounts WHERE id = $1", owner).Scan(&gateway)
+	return gateway, err
+}
+
+func (s Store) SetDefaultGateway(ctx context.Context, owner int64, gateway string) error {
+	result, err := s.DB.Exec(ctx, "UPDATE accounts SET default_gateway = $2 WHERE id = $1", owner, gateway)
+	if err == nil && result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 type Group struct {
 	ID        int64
 	Name      string

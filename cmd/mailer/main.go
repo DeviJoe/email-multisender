@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,12 +19,12 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/outbound"
 	"github.com/DeviJoe/email-multisender/internal/store"
 	"github.com/DeviJoe/email-multisender/internal/web"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/term"
 )
@@ -103,7 +104,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	smtpSenders, err := smtpAddresses()
+	smtpConfig, err := configuredSMTPConnection()
 	if err != nil {
 		return err
 	}
@@ -121,11 +122,24 @@ func run(ctx context.Context, args []string) error {
 	}
 	redisClient := redis.NewClient(cache)
 	defer redisClient.Close()
+	smtpGateway := web.GatewayConfig{
+		Addresses: smtpConfig.Addresses, Configuration: smtpConfig.Configuration,
+		TrackingEnabled: os.Getenv("SMTP_YDS_STREAM") != "",
+	}
+	if smtpConfig.Host != "" {
+		smtpGateway.Endpoint = net.JoinHostPort(smtpConfig.Host, strconv.Itoa(smtpConfig.Port))
+		smtpGateway.Encryption = "STARTTLS"
+		if smtpConfig.Port == outbound.SMTPSPort {
+			smtpGateway.Encryption = "TLS"
+		}
+	}
 	app := web.App{
-		Store: storage, Redis: redisClient, SenderAddresses: senders, Mode: mode,
-		SMTPEnabled: os.Getenv("SMTP_HOST") != "", SMTPSenderAddresses: smtpSenders,
-		SMTPTrackingEnabled: os.Getenv("SMTP_YDS_STREAM") != "",
-		TrackingEnabled:     streamName != "" && mode == "postbox", SecureCookie: secure, Location: location,
+		Store: storage, Redis: redisClient, Mode: mode,
+		Postbox: web.GatewayConfig{
+			Endpoint: outbound.PostboxEndpoint, Encryption: "HTTPS", Addresses: senders,
+			Configuration: os.Getenv("POSTBOX_CONFIGURATION"), TrackingEnabled: streamName != "",
+		},
+		SMTP: smtpGateway, SecureCookie: secure, Location: location,
 		PublicBaseURL: baseURL, BatchSize: pacing.BatchSize, SendInterval: pacing.Interval, BatchPause: pacing.Pause,
 	}
 	return serve(ctx, app.Handler())

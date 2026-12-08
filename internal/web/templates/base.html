@@ -53,6 +53,7 @@
         <a href="/groups" {{if eq .Page "groups"}}aria-current="page"{{end}}>Группы</a>
         <a href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Изображения</a>
         <a href="/senders" {{if eq .Page "senders"}}aria-current="page"{{end}}>Отправители</a>
+        <a href="/gateways" {{if eq .Page "gateways"}}aria-current="page"{{end}}>Шлюзы</a>
         <a href="/queue" {{if eq .Page "queue"}}aria-current="page"{{end}}>Очередь</a>
       </nav>
       <div class="account">
@@ -89,6 +90,7 @@
       {{if eq .Page "images"}}{{template "images" .}}{{end}}
       {{if eq .Page "groups"}}{{template "groups" .}}{{end}}
       {{if eq .Page "senders"}}{{template "senders" .}}{{end}}
+      {{if eq .Page "gateways"}}{{template "gateways" .}}{{end}}
       {{if eq .Page "saved"}}{{template "saved" .}}{{end}}
       {{if eq .Page "history"}}{{template "history" .}}{{end}}
       {{if eq .Page "campaign" "queue"}}{{template "deliveries" .}}{{end}}

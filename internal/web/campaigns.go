@@ -11,14 +11,19 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 func (a *App) compose(w http.ResponseWriter, r *http.Request, user session) {
+	gateway, err := a.defaultGateway(r, user)
+	if err != nil {
+		a.lookupError(w, r, err)
+		return
+	}
 	a.showComposer(w, r, http.StatusOK, page{User: user, Draft: draft{MessageDraft: store.MessageDraft{
-		SenderAddress: a.SenderAddresses[0], SenderName: "VRN CTF", Format: "markdown", Newsletter: true,
+		Gateway: gateway, SenderName: "VRN CTF", Format: "markdown", Newsletter: true,
 	}}})
 }
 
