@@ -200,9 +200,9 @@ button, select, summary { cursor: pointer; }
 .gateway-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
   gap: 1.25rem;
 }
+.gateway-grid > .card { display: flex; flex-direction: column; }
 .gateway-parameters {
   display: grid;
   grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr);
@@ -215,7 +215,11 @@ button, select, summary { cursor: pointer; }
 .gateway-parameters dt { color: var(--muted); }
 .gateway-parameters dd { margin: 0; }
 .gateway-parameters dd > span { display: block; }
-.gateway-footer { justify-content: flex-start; min-block-size: calc(var(--compact-button-height) + 1.9rem + 1px); }
+.gateway-footer {
+  justify-content: flex-start;
+  min-block-size: calc(var(--compact-button-height) + 1.9rem + 1px);
+  margin-top: auto;
+}
 
 .form-section { padding: 1.1rem var(--panel-padding); }
 .form-section h2 { margin-bottom: .75rem; }
