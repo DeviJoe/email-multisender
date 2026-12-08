@@ -213,7 +213,7 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("campaign batches and required pause", func(t *testing.T) {
+	t.Run("blind copy group and group deletion", func(t *testing.T) {
 		if err := s.SaveGroup(ctx, account.ID, 0, "Скрытые получатели", []string{"e@example.invalid", "h@example.invalid"}); err != nil {
 			t.Fatal(err)
 		}
@@ -222,24 +222,19 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 			t.Fatalf("group setup: %+v, %v", group, err)
 		}
 		groupID := group[0].ID
-		batchInput := CampaignInput{
-			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "Партии", Mode: "test"},
-			RequestID: uuid.New(), BatchSize: 2,
+		groupInput := CampaignInput{
+			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "Оповещение", Mode: "test"},
+			RequestID: uuid.New(),
 			To:        []string{"a@example.com", "d@example.invalid", "e@example.invalid", "f@example.invalid", "g@example.invalid"},
 			BccGroups: []int64{groupID},
 		}
-		id, err := s.Enqueue(ctx, account.ID, batchInput)
+		id, err := s.Enqueue(ctx, account.ID, groupInput)
 		if err != nil {
 			t.Fatal(err)
 		}
 		deliveries, err := s.DeliveryReport(ctx, account.ID, id, false)
 		if err != nil || len(deliveries) != 6 {
-			t.Fatalf("batch audience: %+v, %v", deliveries, err)
-		}
-		for i, batch := range []int{0, 1, 1, 2, 2, 3} {
-			if deliveries[i].BatchNumber != batch {
-				t.Fatalf("delivery %s: batch %d, want %d", deliveries[i].Address, deliveries[i].BatchNumber, batch)
-			}
+			t.Fatalf("group audience: %+v, %v", deliveries, err)
 		}
 		if !deliveries[2].BlindCopy {
 			t.Fatal("duplicate visible recipient lost blind copy status")
@@ -250,26 +245,11 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 		if err := s.DeleteGroup(ctx, account.ID, groupID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Audience(ctx, account.ID, batchInput); !errors.Is(err, ErrMissingGroup) {
+		if _, err := s.Audience(ctx, account.ID, groupInput); !errors.Is(err, ErrMissingGroup) {
 			t.Fatalf("deleted group still expands: %v", err)
 		}
-		if _, err := s.DB.Exec(ctx, "UPDATE send_schedule SET next_send_at = now(), batch_count = 0"); err != nil {
-			t.Fatal(err)
-		}
-		for _, delivery := range deliveries[1:3] {
-			job, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize)
-			if err != nil || !claimed || job.DeliveryID != delivery.ID {
-				t.Fatalf("first batch: %d, %t, %v", job.DeliveryID, claimed, err)
-			}
-		}
-		if _, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize); err != nil || claimed {
-			t.Fatalf("second batch skipped the pause: %t, %v", claimed, err)
-		}
-		if _, err := s.DB.Exec(ctx, "UPDATE campaigns SET last_dispatch_at = now() - interval '2 minutes' WHERE id = $1", id); err != nil {
-			t.Fatal(err)
-		}
-		if job, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize); err != nil || !claimed || job.DeliveryID != deliveries[3].ID {
-			t.Fatalf("second batch did not resume: %d, %t, %v", job.DeliveryID, claimed, err)
+		if deliveries, err := s.DeliveryReport(ctx, account.ID, id, false); err != nil || len(deliveries) != 6 || !deliveries[2].BlindCopy {
+			t.Fatalf("deleting a group changed the queued recipients: %+v, %v", deliveries, err)
 		}
 	})
 

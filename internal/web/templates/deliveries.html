@@ -92,7 +92,7 @@
       <thead><tr>{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
       <tbody>{{range .Deliveries}}<tr>
         {{if eq $.Page "queue"}}<td><a href="/campaigns/{{.CampaignID}}">{{.Subject}}</a></td>{{end}}
-        <th scope="row">{{.Address}}{{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}{{if gt .BatchNumber 0}}<small class="row-hint">Партия {{.BatchNumber}}</small>{{end}}</th>
+        <th scope="row">{{.Address}}{{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}</th>
         <td><span class="badge state-{{.Status}}">{{if and (eq $.Campaign.Mode "test") (eq .Status "accepted")}}Обработано в тесте{{else}}{{deliveryStatus .Status .QueueState}}{{end}}</span>{{if .Exclusion}}<small class="row-hint">{{exclusion .Exclusion}}</small>{{else if .Detail}}<small class="row-hint">{{.Detail}}</small>{{end}}</td>
         <td>{{.Attempts}}</td><td class="nowrap">{{if eq $.Page "queue"}}{{when .ReadyAt}}{{else}}{{when .UpdatedAt}}{{end}}</td>
       </tr>{{end}}</tbody>

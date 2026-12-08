@@ -252,9 +252,8 @@ if (form) {
       const totals = await response.json();
       if (request.signal.aborted) return;
       const excluded = totals.Total - totals.Eligible;
-      const batches = totals.Batches > 1 ? " · партий: " + totals.Batches + " (до " + totals.BatchSize + " писем)" : "";
       const duration = totals.Duration ? " · отправка без учёта очереди: " + totals.Duration : "";
-      audienceResult.textContent = "К отправке: " + totals.Eligible + " из " + totals.Total + batches + duration
+      audienceResult.textContent = "К отправке: " + totals.Eligible + " из " + totals.Total + duration
         + ". Исключено: " + excluded + " (отписки — " + totals.Unsubscribed + ", жалобы — " + totals.Complaints
         + ", постоянные ошибки — " + totals.HardBounces + ").";
     } catch (error) {

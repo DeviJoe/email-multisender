@@ -47,19 +47,14 @@ func (s Store) Claim(ctx context.Context, mode string, interval, pause time.Dura
 		WITH next AS (
 			SELECT d.id FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id
 			WHERE d.status IN ('queued', 'retry') AND d.ready_at <= now() AND c.mode = $1 AND c.queue_state = 'active'
-				AND (d.batch_number <= c.dispatch_batch OR c.last_dispatch_at IS NULL
-					OR c.last_dispatch_at + $2::bigint * interval '1 millisecond' <= statement_timestamp())
 			ORDER BY d.ready_at, d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
 		), claimed AS (
 			UPDATE deliveries d SET status = 'sending', attempts = attempts + 1, updated_at = now(), detail = ''
 			FROM next WHERE d.id = next.id RETURNING d.*
-		), dispatch AS (
-			UPDATE campaigns c SET dispatch_batch = d.batch_number, last_dispatch_at = clock_timestamp()
-			FROM claimed d WHERE c.id = d.campaign_id AND d.attempts = 1 AND d.batch_number >= c.dispatch_batch
 		)
 		SELECT c.id, c.sender_address, c.sender_name, c.gateway, c.subject, c.html_body, c.text_body, c.newsletter, c.owner_id,
 			d.id, d.correlation_id, d.address, d.blind_copy, d.attempts
-		FROM claimed d JOIN campaigns c ON c.id = d.campaign_id`, mode, pause.Milliseconds()).
+		FROM claimed d JOIN campaigns c ON c.id = d.campaign_id`, mode).
 		Scan(&job.ID, &job.SenderAddress, &job.SenderName, &job.Gateway, &job.Subject, &job.HTML, &job.Text, &job.Newsletter, &job.OwnerID,
 			&job.DeliveryID, &job.CorrelationID, &job.Address, &job.BlindCopy, &job.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {

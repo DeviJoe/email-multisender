@@ -47,7 +47,7 @@ services:
     environment:
       <<: *database
       REDIS_URL: redis://redis:6379/0
-      BATCH_SIZE: ${BATCH_SIZE:-200}
+      BATCH_SIZE: ${BATCH_SIZE:-20}
       SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
       BATCH_PAUSE: ${BATCH_PAUSE:-15s}
       SENDER_ADDRESS: ${SENDER_ADDRESS:-mail@vrnctf.ru}
@@ -80,7 +80,7 @@ services:
     environment:
       <<: *database
       MAIL_MODE: ${MAIL_MODE:-test}
-      BATCH_SIZE: ${BATCH_SIZE:-200}
+      BATCH_SIZE: ${BATCH_SIZE:-20}
       SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
       BATCH_PAUSE: ${BATCH_PAUSE:-15s}
       YC_ACCESS_KEY_ID: ${YC_ACCESS_KEY_ID:-}

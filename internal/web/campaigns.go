@@ -284,7 +284,6 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 		TestMessage: isTest, ScheduledAt: scheduledAt,
 	}
 	campaignInput.Images = body.Images
-	campaignInput.BatchSize = a.BatchSize
 	campaignInput.SourceFormat, campaignInput.SourceBody = input.Format, input.Body
 	if input.Templated {
 		campaignInput.SourceTemplate = &store.TemplateSource{Subject: input.Subject, Variables: input.Variables}

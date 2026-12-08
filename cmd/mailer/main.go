@@ -177,9 +177,9 @@ func configuredPublicURL() (string, error) {
 }
 
 func configuredPacing() (outbound.Worker, error) {
-	size, err := strconv.Atoi(env("BATCH_SIZE", strconv.Itoa(store.MaxBatchSize)))
-	if err != nil || size < 1 || size > store.MaxBatchSize {
-		return outbound.Worker{}, fmt.Errorf("BATCH_SIZE должен быть целым числом от 1 до %d", store.MaxBatchSize)
+	size, err := strconv.Atoi(env("BATCH_SIZE", "20"))
+	if err != nil || size < 1 || size > 10000 {
+		return outbound.Worker{}, errors.New("BATCH_SIZE должен быть целым числом от 1 до 10 000")
 	}
 	interval, err := time.ParseDuration(env("SEND_INTERVAL", "1100ms"))
 	if err != nil || interval < time.Millisecond || interval > time.Hour {
