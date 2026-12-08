@@ -31,6 +31,14 @@ func (s Store) SenderProfile(ctx context.Context, owner, id int64) (SenderProfil
 	return profile, err
 }
 
+func (s Store) AllSenderProfiles(ctx context.Context, owner int64) ([]SenderProfile, error) {
+	rows, err := s.DB.Query(ctx, "SELECT id, name, address FROM sender_profiles WHERE owner_id = $1 ORDER BY name, address, id", owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[SenderProfile])
+}
+
 func (s Store) SaveSenderProfile(ctx context.Context, owner int64, profile SenderProfile) error {
 	if profile.ID == 0 {
 		_, err := s.DB.Exec(ctx, "INSERT INTO sender_profiles (owner_id, name, address) VALUES ($1, $2, $3)",

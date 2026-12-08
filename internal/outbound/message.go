@@ -41,18 +41,24 @@ func message(job store.Job, images []store.Image, now time.Time, headers textpro
 		return nil, err
 	}
 	htmlBody := job.HTML
+	var inline []store.Image
 	if strings.Contains(htmlBody, "/images/") {
-		available := make([]uuid.UUID, 0, len(images))
+		available := make(map[uuid.UUID]string, len(images))
 		for _, image := range images {
-			available = append(available, image.ID)
+			if image.PublicURL != "" {
+				available[image.ID] = image.PublicURL
+			} else {
+				available[image.ID] = "cid:" + content.ContentID(image.ID)
+				inline = append(inline, image)
+			}
 		}
 		var err error
-		htmlBody, err = content.EmbedImages(htmlBody, available)
+		htmlBody, err = content.RewriteImageSources(htmlBody, available)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if len(images) == 0 {
+	if len(inline) == 0 {
 		if err := writePart(alternative, "text/html; charset=UTF-8", "", []byte(htmlBody)); err != nil {
 			return nil, err
 		}
@@ -62,7 +68,7 @@ func message(job store.Job, images []store.Image, now time.Time, headers textpro
 		if err := writePart(related, "text/html; charset=UTF-8", "", []byte(htmlBody)); err != nil {
 			return nil, err
 		}
-		for _, image := range images {
+		for _, image := range inline {
 			if err := writePart(related, image.MediaType, content.ContentID(image.ID), image.Bytes); err != nil {
 				return nil, err
 			}

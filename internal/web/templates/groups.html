@@ -29,6 +29,7 @@
       <p class="hint">Вставьте список адресов или загрузите CSV со столбцом Email.</p>
       <div class="csv-import">
         <button class="button secondary compact" type="button" id="choose-contact-csv">Импорт CSV</button>
+        {{if .Group.ID}}<a class="button secondary compact" href="/groups/{{.Group.ID}}/export.csv">Экспорт CSV</a>{{end}}
         <input type="file" id="contact-csv" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
         <p class="hint" id="csv-feedback" role="status" hidden></p>
       </div>

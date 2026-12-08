@@ -1,0 +1,191 @@
+{{define "admin"}}
+<a class="skip" href="#admin-main">К содержанию</a>
+<div class="admin-layout">
+  <header class="admin-header">
+    <a class="brand" href="/admin"><span class="brand-icon" aria-hidden="true"></span><span>Email <strong>Multisender</strong></span></a>
+    <div class="page-tools">
+      <a class="button secondary compact" href="/">Вернуться в рассылки</a>
+      {{template "theme-switch"}}
+    </div>
+  </header>
+  <div class="admin-shell">
+    <nav class="tabs admin-tabs" aria-label="Администрирование">
+      <a href="/admin/users" {{if eq .Admin.Section "users"}}aria-current="page"{{end}}>Пользователи</a>
+      <a href="/admin/roles" {{if eq .Admin.Section "roles"}}aria-current="page"{{end}}>Роли</a>
+      <a href="/admin/tokens" {{if eq .Admin.Section "tokens"}}aria-current="page"{{end}}>API-токены</a>
+      <a href="/admin/auth" {{if eq .Admin.Section "auth"}}aria-current="page"{{end}}>Внешний вход</a>
+      <a href="/admin/monitoring" {{if eq .Admin.Section "monitoring"}}aria-current="page"{{end}}>Метрики и документация</a>
+    </nav>
+    <main id="admin-main">
+      <header class="page-heading"><h1>{{.Title}}</h1></header>
+      {{if .Error}}<div class="notice error" role="alert">{{.Error}}</div>{{end}}
+      {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+
+      {{if eq .Admin.Section "users"}}
+      <div class="admin-grid">
+        <section class="card">
+          <div class="card-heading"><h2>Учётные записи</h2></div>
+          <div class="admin-list">
+            {{range .Admin.Users}}
+            {{$account := .}}
+            <details class="admin-row">
+              <summary><strong>{{.Username}}</strong> <span class="badge">{{.Role}}</span>{{if .Disabled}} <span class="badge state-failed">Вход выключен</span>{{end}}</summary>
+              <form action="/admin/users/{{.ID}}" method="post" class="stack admin-row-form">
+                <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+                {{if eq .AuthProvider "local"}}
+                <label>Роль<select name="role">{{range $.Admin.Roles}}<option value="{{.Name}}" {{if eq .Name $account.Role}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+                <label>Новый пароль<input name="password" type="password" autocomplete="new-password" maxlength="72" placeholder="Оставьте пустым, чтобы сохранить пароль"></label>
+                {{else}}
+                <p class="hint">Роль назначается провайдером {{.AuthProvider}} при входе.</p>
+                {{end}}
+                <label class="inline-check"><input name="disabled" type="checkbox" {{if .AccountDisabled}}checked{{end}}> Отключить учётную запись</label>
+                <div class="page-tools"><button class="button primary compact">Сохранить</button><a class="button secondary compact" href="/admin/tokens?owner={{.Username}}">Создать токен</a></div>
+              </form>
+            </details>
+            {{end}}
+          </div>
+          {{template "pagination" .}}
+        </section>
+        <section class="card">
+          <div class="card-heading"><h2>Новый пользователь</h2></div>
+          <form action="/admin/users" method="post" class="form-section stack">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label>Логин<input name="username" required maxlength="63" autocomplete="off"></label>
+            <label>Пароль<input name="password" required type="password" minlength="12" maxlength="72" autocomplete="new-password"></label>
+            <label>Роль<select name="role">{{range .Admin.Roles}}<option value="{{.Name}}" {{if eq .Name "operator"}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+            <button class="button primary">Создать пользователя</button>
+          </form>
+        </section>
+      </div>
+      {{else if eq .Admin.Section "roles"}}
+      <div class="admin-grid">
+        <section class="card">
+          <div class="card-heading"><h2>Доступные роли</h2></div>
+          <div class="admin-list">
+            {{range .Admin.Roles}}
+              {{if .SystemRole}}
+              <div class="admin-row"><strong>{{.Label}}</strong> <code>{{.Name}}</code><p class="hint">{{if eq .Name "admin"}}Настройки портала, управление пользователями и рассылки{{else if .CanWrite}}Просмотр, редактирование и отправка{{else}}Просмотр собственных данных{{end}}</p></div>
+              {{else}}
+              <details class="admin-row">
+                <summary><strong>{{.Label}}</strong> <code>{{.Name}}</code></summary>
+                <form action="/admin/roles" method="post" class="stack admin-row-form">
+                  <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+                  <input type="hidden" name="name" value="{{.Name}}">
+                  <label>Название<input name="label" required maxlength="80" value="{{.Label}}"></label>
+                  <label class="inline-check"><input name="can_write" type="checkbox" {{if .CanWrite}}checked{{end}}> Редактирование и отправка</label>
+                  <div class="page-tools">
+                    <button class="button primary compact">Сохранить</button>
+                    <button class="button secondary danger compact" name="action" value="delete" formnovalidate data-confirm="Удалить роль?">Удалить</button>
+                  </div>
+                </form>
+              </details>
+              {{end}}
+            {{end}}
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-heading"><h2>Новая роль</h2></div>
+          <form action="/admin/roles" method="post" class="form-section stack">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label>Идентификатор<input name="name" placeholder="reviewer" required maxlength="40"></label>
+            <label>Название<input name="label" required maxlength="80"></label>
+            <label class="inline-check"><input name="can_write" type="checkbox"> Редактирование и отправка</label>
+            <button class="button primary">Сохранить роль</button>
+          </form>
+        </section>
+      </div>
+      {{else if eq .Admin.Section "tokens"}}
+      {{if .Admin.Token}}
+      <div class="notice" role="status">
+        <label for="issued-token">Скопируйте токен сейчас. Он показывается один раз.</label>
+        <input id="issued-token" value="{{.Admin.Token}}" readonly spellcheck="false">
+      </div>
+      {{end}}
+      <div class="admin-grid">
+        <section class="card">
+          <div class="card-heading"><h2>Выданные токены</h2></div>
+          {{if .Admin.Tokens}}
+          <div class="admin-list">
+            {{range .Admin.Tokens}}
+            <div class="admin-row token-row">
+              <div><strong>{{.Name}}</strong><div><code>{{.Prefix}}…</code> · {{.Username}}</div><p class="hint">Действует до {{when .ExpiresAt}}{{if .RevokedAt}} · Отозван{{end}}</p></div>
+              {{if not .RevokedAt}}<form action="/admin/tokens/{{.ID}}/revoke" method="post">
+                <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+                <button class="button secondary danger compact" data-confirm="Отозвать API-токен?">Отозвать</button>
+              </form>{{end}}
+            </div>
+            {{end}}
+          </div>
+          {{else}}<p class="empty-state">Токенов пока нет.</p>{{end}}
+          {{template "pagination" .}}
+        </section>
+        <section class="card">
+          <div class="card-heading"><h2>Новый токен</h2></div>
+          <form action="/admin/tokens" method="post" class="form-section stack">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label>Логин владельца<input name="owner" required maxlength="63" value="{{.Admin.TokenOwner}}"></label>
+            <label>Название<input name="name" required maxlength="100" placeholder="Интеграция"></label>
+            <label>Срок действия в днях<input name="days" type="number" min="1" max="365" value="90" required></label>
+            <p class="hint">Токен наследует права владельца и обращается к его данным. Для внешней учётной записи требуется повторный вход каждые 12 часов.</p>
+            <button class="button primary">Создать токен</button>
+          </form>
+        </section>
+      </div>
+      {{else if eq .Admin.Section "auth"}}
+      <p class="hint auth-help">Для входа группа или claim пользователя должны совпасть с правилом. Применяется первое совпавшее правило. Идентификаторы ролей можно посмотреть в разделе «Роли».</p>
+      {{if not .Admin.CanEncrypt}}<p class="notice">Для сохранения секретов задайте <code>ADMIN_SETTINGS_KEY</code> в окружении приложения.</p>{{end}}
+      <div class="admin-grid">
+        <section class="card">
+          <div class="card-heading"><h2>Keycloak / OIDC</h2></div>
+          <form action="/admin/auth/oidc" method="post" class="form-section stack">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label class="inline-check"><input type="checkbox" name="enabled" {{if .Admin.OIDC.Enabled}}checked{{end}}> Включить OIDC</label>
+            <label>Issuer URL<input name="url" type="url" placeholder="https://sso.example.org/realms/mailer" value="{{.Admin.OIDC.URL}}"></label>
+            <label>Client ID<input name="client_id" value="{{.Admin.OIDC.ClientID}}"></label>
+            <label>Client secret<input name="secret" type="password" autocomplete="new-password" placeholder="{{if .Admin.OIDC.HasSecret}}Сохранён{{else}}Для конфиденциального клиента{{end}}"></label>
+            <label>Claim с группами или ролями<input name="claim" placeholder="realm_access.roles" value="{{.Admin.OIDC.Claim}}"></label>
+            <label>Сопоставление ролей<textarea name="roles" rows="6" spellcheck="false">{{.Admin.OIDC.RoleJSON}}</textarea></label>
+            <p class="hint">Пример <code>[{"group":"mailer-admin","role":"admin"}]</code>. Redirect URI на портале заканчивается на <code>/auth/oidc/callback</code>.</p>
+            <button class="button primary">Сохранить OIDC</button>
+          </form>
+        </section>
+        <section class="card">
+          <div class="card-heading"><h2>LDAP</h2></div>
+          <form action="/admin/auth/ldap" method="post" class="form-section stack">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label class="inline-check"><input type="checkbox" name="enabled" {{if .Admin.LDAP.Enabled}}checked{{end}}> Включить LDAP</label>
+            <label>URL сервера<input name="url" type="url" placeholder="ldaps://ldap.example.org:636" value="{{.Admin.LDAP.URL}}"></label>
+            <label>Base DN<input name="base_dn" placeholder="dc=example,dc=org" value="{{.Admin.LDAP.BaseDN}}"></label>
+            <label>Bind DN<input name="bind_dn" value="{{.Admin.LDAP.BindDN}}"></label>
+            <label>Пароль Bind DN<input name="secret" type="password" autocomplete="new-password" placeholder="{{if .Admin.LDAP.HasSecret}}Сохранён{{end}}"></label>
+            <label>Атрибут логина<input name="login_attr" placeholder="uid" value="{{.Admin.LDAP.LoginAttr}}"></label>
+            <label>Атрибут групп<input name="group_attr" placeholder="memberOf" value="{{.Admin.LDAP.GroupAttr}}"></label>
+            <label>Сопоставление ролей<textarea name="roles" rows="6" spellcheck="false">{{.Admin.LDAP.RoleJSON}}</textarea></label>
+            <p class="hint">Схема <code>ldap://</code> использует StartTLS. В правилах укажите полные значения из атрибута групп.</p>
+            <button class="button primary">Сохранить LDAP</button>
+          </form>
+        </section>
+      </div>
+      {{else if eq .Admin.Section "monitoring"}}
+      <div class="admin-grid">
+        <section class="card">
+          <div class="card-heading"><h2>Prometheus</h2></div>
+          <div class="form-section">
+            {{if .Admin.Metrics}}<p>Стандартный адрес сбора внутри Docker <code>web:9090/metrics</code>.</p><div class="admin-action"><a class="button secondary compact" href="/admin/metrics">Открыть метрики</a></div>
+            {{else}}<p>Метрики выключены. Для включения задайте <code>METRICS_ENABLED=true</code>.</p>{{end}}
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-heading"><h2>Swagger</h2></div>
+          <form class="form-section stack" method="post" action="/admin/monitoring/swagger">
+            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+            <label class="inline-check"><input type="checkbox" name="enabled" {{if .Admin.Swagger}}checked{{end}}> Включить документацию API</label>
+            <div class="page-tools"><button class="button primary compact">Сохранить</button>{{if .Admin.Swagger}}<a class="button secondary compact" href="/admin/swagger/">Открыть Swagger</a>{{end}}</div>
+          </form>
+        </section>
+      </div>
+      {{end}}
+    </main>
+  </div>
+</div>
+{{end}}

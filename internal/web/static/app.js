@@ -96,6 +96,21 @@ if (form) {
   const placeholder = document.querySelector("#preview-empty");
   const previewFeedback = document.querySelector("#preview-feedback");
   const editorFeedback = document.querySelector("#editor-feedback");
+  function editorError(message) {
+    editorFeedback.textContent = message;
+    editorFeedback.classList.add("is-error");
+  }
+  async function convertEditor(format, target, body) {
+    const response = await fetch("/editor/convert", {
+      method: "POST",
+      headers: { "X-CSRF-Token": csrf },
+      body: new URLSearchParams({ format, target, body }),
+    });
+    if (!response.ok || response.redirected) throw await responseError(response);
+    editorFeedback.classList.remove("is-error");
+    editorFeedback.textContent = "Можно вставить изображение из буфера обмена.";
+    return (await response.json()).body;
+  }
   const fileInput = document.querySelector("#image-file");
   const send = document.querySelector("#send");
   const gateway = document.querySelector("#gateway");
@@ -216,6 +231,10 @@ if (form) {
       remove.className = "button secondary compact";
       remove.textContent = "Убрать из письма";
       remove.addEventListener("click", () => {
+        if (rich.active()) {
+          rich.removeImage(url);
+          return;
+        }
         source.value = source.value.replace(inlineImage, (match, markdownURL, htmlURL) => (
           (markdownURL || htmlURL) === url ? "" : match
         ));
@@ -273,6 +292,10 @@ if (form) {
   }
 
   function insert(value) {
+    if (rich.active()) {
+      rich.text(value);
+      return;
+    }
     source.setRangeText(value, source.selectionStart, source.selectionEnd, "end");
     source.focus();
     showEditorImages();
@@ -281,6 +304,13 @@ if (form) {
 
   function insertImage(url, name) {
     const alt = name.replace(/\.[^.]+$/, "") || "Изображение";
+    if (rich.active()) {
+      const image = document.createElement("img");
+      image.setAttribute("src", url);
+      image.alt = alt;
+      rich.html(image.outerHTML);
+      return;
+    }
     if (form.elements.format.value === "html") {
       const escaped = alt.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         .replace(/{/g, "&#123;").replace(/}/g, "&#125;");
@@ -429,6 +459,26 @@ if (form) {
     event.preventDefault();
     upload(file);
   });
+  const rich = createRichEditor(form, convertEditor, editorError);
+  rich.editable.addEventListener("paste", async (event) => {
+    event.preventDefault();
+    const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));
+    if (file) {
+      upload(file);
+      return;
+    }
+    const html = event.clipboardData.getData("text/html");
+    const text = event.clipboardData.getData("text/plain");
+    if (!html) {
+      rich.text(text);
+      return;
+    }
+    try {
+      rich.html(await convertEditor("html", "html", html));
+    } catch (error) {
+      editorError(error.message);
+    }
+  });
   form.elements.subject.addEventListener("input", () => {
     updateMetadata();
     if (form.elements.templated.checked) schedulePreview();
@@ -444,7 +494,7 @@ if (form) {
     if (event.target.name === "schedule") send.textContent = event.target.value ? "Запланировать" : "Поставить в очередь";
   });
   form.addEventListener("submit", (event) => {
-    if (uploading || send.disabled) event.preventDefault();
+    if (uploading || send.disabled || rich.changing()) event.preventDefault();
     else send.disabled = true;
   });
   window.addEventListener("pageshow", () => { if (!uploading) send.disabled = false; });

@@ -92,14 +92,52 @@
 
     <div class="form-section message-section">
       <div class="editor-heading">
-        <h2><label for="body">Текст письма</label></h2>
+        <h2 id="editor-title"><label for="body">Текст письма</label></h2>
         <fieldset class="segmented">
-          <legend class="sr-only">Формат письма</legend>
+          <legend class="sr-only">Режим редактора</legend>
+          <button type="button" class="editor-mode-button" id="visual-mode" aria-pressed="false" hidden>Визуальный</button>
           <label><input type="radio" name="format" value="markdown" {{if ne .Draft.Format "html"}}checked{{end}}><span>Markdown</span></label>
           <label><input type="radio" name="format" value="html" {{if eq .Draft.Format "html"}}checked{{end}}><span>HTML</span></label>
         </fieldset>
       </div>
+      <input type="hidden" name="visual_editor" value="{{if .Draft.VisualEditor}}on{{end}}">
       <div class="editor">
+        <div class="format-toolbar" id="format-toolbar" role="group" aria-label="Форматирование текста" hidden>
+          <div class="format-options">
+            <label class="sr-only" for="editor-block">Стиль абзаца</label>
+            <select id="editor-block" data-command="formatBlock">
+              <option value="p">Абзац</option><option value="h1">Заголовок 1</option><option value="h2">Заголовок 2</option><option value="h3">Заголовок 3</option><option value="blockquote">Цитата</option><option value="pre">Код</option>
+            </select>
+            <label class="sr-only" for="editor-font">Шрифт</label>
+            <select id="editor-font" data-command="fontName">
+              <option value="Arial, sans-serif">Arial</option><option value="Verdana, sans-serif">Verdana</option><option value="Georgia, serif">Georgia</option><option value="Times New Roman, serif">Times New Roman</option><option value="Courier New, monospace">Courier New</option>
+            </select>
+            <label class="sr-only" for="editor-size">Размер шрифта</label>
+            <select id="editor-size" data-command="fontSize">
+              <option value="2">Мелкий</option><option value="3" selected>Обычный</option><option value="4">Крупный</option><option value="5">Очень крупный</option><option value="6">Большой заголовок</option>
+            </select>
+          </div>
+          <div class="format-tools">
+            <button type="button" data-command="bold" title="Жирный" aria-label="Жирный" aria-pressed="false"><strong>Ж</strong></button>
+            <button type="button" data-command="italic" title="Курсив" aria-label="Курсив" aria-pressed="false"><em>К</em></button>
+            <button type="button" data-command="underline" title="Подчёркнутый" aria-label="Подчёркнутый" aria-pressed="false"><u>П</u></button>
+            <button type="button" data-command="strikeThrough" title="Зачёркнутый" aria-label="Зачёркнутый" aria-pressed="false"><s>З</s></button>
+            <label class="format-color" title="Цвет текста">А<input type="color" value="#202c3d" data-command="foreColor" aria-label="Цвет текста"></label>
+            <label class="format-color" title="Цвет выделения">▧<input type="color" value="#fff19c" data-command="hiliteColor" aria-label="Цвет выделения"></label>
+            <span class="format-divider" aria-hidden="true"></span>
+            <button type="button" data-command="insertUnorderedList" title="Маркированный список" aria-label="Маркированный список" aria-pressed="false">• ≡</button>
+            <button type="button" data-command="insertOrderedList" title="Нумерованный список" aria-label="Нумерованный список" aria-pressed="false">1. ≡</button>
+            <label class="sr-only" for="editor-alignment">Выравнивание</label>
+            <select id="editor-alignment" data-command="align">
+              <option value="justifyLeft">По левому краю</option><option value="justifyCenter">По центру</option><option value="justifyRight">По правому краю</option><option value="justifyFull">По ширине</option>
+            </select>
+            <button type="button" data-command="createLink">Ссылка</button>
+            <button type="button" data-command="removeFormat" title="Очистить оформление" aria-label="Очистить оформление">Tx</button>
+            <span class="format-divider" aria-hidden="true"></span>
+            <button type="button" data-command="undo" title="Отменить" aria-label="Отменить">↶</button>
+            <button type="button" data-command="redo" title="Повторить" aria-label="Повторить">↷</button>
+          </div>
+        </div>
         <div class="toolbar">
           <button type="button" class="tool-button" id="choose-image">Загрузить изображение</button>
           <button type="button" class="tool-button" id="choose-library">Из библиотеки</button>
@@ -116,6 +154,8 @@
           </details>
         </div>
         <textarea id="body" name="body" rows="11" spellcheck="false" placeholder="Напишите текст письма…">{{.Draft.Body}}</textarea>
+        <div class="rich-content" id="rich-body" contenteditable="true" role="textbox" aria-multiline="true"
+          aria-labelledby="editor-title" data-placeholder="Напишите текст письма…" hidden></div>
       </div>
       <p id="editor-feedback" class="hint" aria-live="polite">Можно вставить изображение из буфера обмена.</p>
       <div id="editor-images" class="editor-images" aria-label="Изображения в письме" hidden></div>
@@ -126,9 +166,27 @@
         <summary>Переменные и логика шаблона</summary>
         <label class="inline-check"><input name="templated" type="checkbox" {{if .Draft.Templated}}checked{{end}}> Подставлять переменные в тему и письмо</label>
         <label for="variables">Значения переменных (JSON)</label>
-        <textarea id="variables" name="variables" rows="6" spellcheck="false" placeholder='{"Name":"Анна","Count":2,"Show":true,"Links":{"Site":"https://example.org"},"Items":["Первый","Второй"]}'>{{.Draft.Variables}}</textarea>
-        <p class="hint">Поддерживаются строки, числа, логические значения, списки и словари.</p>
-        <p class="hint">Имя <code>{{"{{.Name}}"}}</code>, словарь <code>{{"{{.Links.Site}}"}}</code>, условие <code>{{"{{if .Show}}текст{{end}}"}}</code>, список <code>{{"{{range .Items}}{{.}} {{end}}"}}</code>.</p>
+        <textarea id="variables" name="variables" rows="6" spellcheck="false" autocapitalize="off"
+          aria-describedby="variables-hint" placeholder='{"Name": "Анна"}'>{{.Draft.Variables}}</textarea>
+        <p class="hint" id="variables-hint">Укажите JSON-объект со значениями. Выражения можно использовать в теме и тексте письма.</p>
+        <details class="variable-help">
+          <summary>Примеры JSON и шаблонов</summary>
+          <div class="variable-examples">
+            <pre><code>{
+  "Name": "Анна",
+  "Count": 2,
+  "Show": true,
+  "Links": {"Site": "https://example.org"},
+  "Items": ["Первый", "Второй"]
+}</code></pre>
+            <dl>
+              <dt>Значение</dt><dd><code>{{"{{.Name}}"}}</code></dd>
+              <dt>Поле словаря</dt><dd><code>{{"{{.Links.Site}}"}}</code></dd>
+              <dt>Условие</dt><dd><code>{{"{{if .Show}}текст{{end}}"}}</code></dd>
+              <dt>Список</dt><dd><code>{{"{{range .Items}}{{.}} {{end}}"}}</code></dd>
+            </dl>
+          </div>
+        </details>
       </details>
     </div>
 

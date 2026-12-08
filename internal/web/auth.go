@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -28,6 +28,9 @@ type session struct {
 	ID       int64
 	Username string
 	CSRF     string
+	Epoch    int64
+	CanWrite bool `json:"-"`
+	Admin    bool `json:"-"`
 }
 
 type signedHandler func(http.ResponseWriter, *http.Request, session)
@@ -75,7 +78,27 @@ func (a *App) requireSession(next signedHandler, unauthorized bool) http.Handler
 			a.internalError(w, err)
 			return
 		}
+		access, err := a.Store.Access(r.Context(), user.ID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && (access.Disabled || user.Epoch != access.SessionEpoch)) {
+			_ = a.Redis.Del(r.Context(), sessionKey(token)).Err()
+			a.setCookie(w, "", -1)
+			noSession(w, r)
+			return
+		}
+		if err != nil {
+			a.internalError(w, err)
+			return
+		}
+		user.Username, user.CanWrite, user.Admin = access.Username, access.CanWrite, access.Admin()
 		if r.Method == http.MethodPost {
+			switch r.Pattern {
+			case "POST /logout", "POST /preview", "POST /editor/convert", "POST /audience-preview":
+			default:
+				if !user.CanWrite {
+					http.Error(w, "Недостаточно прав для изменения данных.", http.StatusForbidden)
+					return
+				}
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 			csrf := r.Header.Get("X-CSRF-Token")
 			if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
@@ -137,6 +160,10 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	username := strings.ToLower(strings.TrimSpace(r.PostForm.Get("username")))
 	password := r.PostForm.Get("password")
+	if r.PostForm.Get("provider") == "ldap" {
+		a.ldapLogin(w, r, username, password)
+		return
+	}
 	var account store.Account
 	if content.ValidUsername(username) && len(password) <= 72 {
 		account, err = a.Store.Account(r.Context(), username)
@@ -158,8 +185,21 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	access, err := a.Store.Access(r.Context(), account.ID)
+	if err != nil {
+		a.internalError(w, err)
+		return
+	}
+	a.startSession(w, r, access)
+}
+
+func (a *App) startSession(w http.ResponseWriter, r *http.Request, account store.AccountAccess) {
+	if account.Disabled {
+		a.render(w, http.StatusUnauthorized, page{Page: "login", Title: "Вход", Error: "Вход для этой учётной записи недоступен."})
+		return
+	}
 	token := hex.EncodeToString(randBytes())
-	user := session{ID: account.ID, Username: account.Username, CSRF: hex.EncodeToString(randBytes())}
+	user := session{ID: account.ID, Username: account.Username, CSRF: hex.EncodeToString(randBytes()), Epoch: account.SessionEpoch}
 	raw, err := json.Marshal(user)
 	if err == nil {
 		err = a.Redis.Set(r.Context(), sessionKey(token), raw, sessionTTL).Err()

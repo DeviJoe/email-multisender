@@ -82,6 +82,11 @@ func run(ctx context.Context, args []string) error {
 		return createUser(ctx, storage, args[1:])
 	}
 
+	storage.ImagesConfig, err = configuredImageStorage()
+	if err != nil {
+		return err
+	}
+
 	mode := env("MAIL_MODE", "test")
 	streamName := os.Getenv("YDS_STREAM")
 	if mode != "test" && mode != "postbox" {
@@ -133,6 +138,10 @@ func run(ctx context.Context, args []string) error {
 			smtpGateway.Encryption = "TLS"
 		}
 	}
+	settingsCipher, swaggerEnabled, metricsEnabled, err := adminSettings()
+	if err != nil {
+		return err
+	}
 	app := web.App{
 		Store: storage, Redis: redisClient, Mode: mode,
 		Postbox: web.GatewayConfig{
@@ -141,8 +150,17 @@ func run(ctx context.Context, args []string) error {
 		},
 		SMTP: smtpGateway, SecureCookie: secure, Location: location,
 		PublicBaseURL: baseURL, BatchSize: pacing.BatchSize, SendInterval: pacing.Interval, BatchPause: pacing.Pause,
+		SettingsCipher: settingsCipher, SwaggerEnabled: swaggerEnabled, MetricsEnabled: metricsEnabled,
 	}
-	return serve(ctx, app.Handler())
+	handler := app.Handler()
+	if metricsEnabled {
+		server, err := startMetrics(app.MetricsHandler())
+		if err != nil {
+			return err
+		}
+		defer server.Close()
+	}
+	return serve(ctx, handler)
 }
 
 func serve(ctx context.Context, handler http.Handler) error {
@@ -236,6 +254,9 @@ func runWorker(ctx context.Context, worker outbound.Worker, mode, streamName, ba
 		if smtpSender != nil && smtpStreamName != "" && smtpStreamName != streamName {
 			readStream(smtpStreamName, smtpClient)
 		}
+	}
+	if worker.Store.ImagesConfig.HasExternalBackend() {
+		running.Go(func() { cleanupImages(ctx, worker.Store) })
 	}
 	slog.Info("send worker started", "mode", mode, "batch_size", worker.BatchSize, "send_interval", worker.Interval, "batch_pause", worker.Pause)
 	worker.Run(ctx)

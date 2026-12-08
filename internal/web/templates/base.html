@@ -7,6 +7,8 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
+  {{if eq .Page "admin"}}<link rel="stylesheet" href="/static/admin.css">{{end}}
+  {{if eq .Page "compose"}}<script defer src="/static/rich-editor.js"></script>{{end}}
   <script defer src="/static/app.js"></script>
 </head>
 <body>
@@ -36,18 +38,22 @@
       {{if .Error}}<div class="notice error" role="alert">{{.Error}}</div>{{end}}
       <form class="stack" action="/login" method="post">
         <label>Логин<input name="username" value="{{.Login}}" autocomplete="username" maxlength="64" required autofocus></label>
-        <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
+        <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="{{if .LDAPEnabled}}512{{else}}72{{end}}" required></label>
         <button class="button primary" type="submit">Войти</button>
+        {{if .LDAPEnabled}}<button class="button secondary" type="submit" name="provider" value="ldap">Войти через LDAP</button>{{end}}
       </form>
+      {{if .OIDCEnabled}}<a class="button secondary external-login" href="/auth/oidc/start">Войти через OIDC</a>{{end}}
     </section>
   </main>
+{{else if eq .Page "admin"}}
+  {{template "admin" .}}
 {{else}}
   <a class="skip" href="#main">К содержанию</a>
   <div class="layout">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="Email Multisender — новая рассылка"><span class="brand-icon" aria-hidden="true"></span><span>Email <strong>Multisender</strong></span></a>
+      <a class="brand" href="/" aria-label="Email Multisender"><span class="brand-icon" aria-hidden="true"></span><span>Email <strong>Multisender</strong></span></a>
       <nav aria-label="Разделы">
-        <a href="/" {{if eq .Page "compose"}}aria-current="page"{{end}}>Новая рассылка</a>
+        {{if .User.CanWrite}}<a href="/" {{if eq .Page "compose"}}aria-current="page"{{end}}>Новая рассылка</a>{{end}}
         <a href="/campaigns" {{if eq .Page "history" "campaign"}}aria-current="page"{{end}}>История</a>
         <a href="/saved" {{if eq .Page "saved"}}aria-current="page"{{end}}>Черновики и шаблоны</a>
         <a href="/groups" {{if eq .Page "groups"}}aria-current="page"{{end}}>Группы</a>
@@ -55,6 +61,7 @@
         <a href="/senders" {{if eq .Page "senders"}}aria-current="page"{{end}}>Отправители</a>
         <a href="/gateways" {{if eq .Page "gateways"}}aria-current="page"{{end}}>Шлюзы</a>
         <a href="/queue" {{if eq .Page "queue"}}aria-current="page"{{end}}>Очередь</a>
+        {{if .User.Admin}}<a href="/admin">Администрирование</a>{{end}}
       </nav>
       <div class="account">
         <span>{{.User.Username}}</span>

@@ -59,11 +59,7 @@ func (a *App) campaignReport(w http.ResponseWriter, r *http.Request, user sessio
 	if errorsOnly {
 		filename = fmt.Sprintf("campaign-%d-errors.csv", id)
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	_, _ = io.WriteString(w, "\ufeff")
-	writer := csv.NewWriter(w)
-	writer.UseCRLF = true
+	writer := downloadCSV(w, filename)
 	_ = writer.Write([]string{"Адрес", "Статус", "Причина", "Скрытая копия", "Попытки", "Обновлено"})
 	for _, row := range rows {
 		reason := row.Detail
@@ -77,6 +73,52 @@ func (a *App) campaignReport(w http.ResponseWriter, r *http.Request, user sessio
 		}
 	}
 	writer.Flush()
+}
+
+func (a *App) exportSenders(w http.ResponseWriter, r *http.Request, user session) {
+	senders, err := a.Store.AllSenderProfiles(r.Context(), user.ID)
+	if err != nil {
+		a.internalError(w, err)
+		return
+	}
+	writer := downloadCSV(w, "senders.csv")
+	_ = writer.Write([]string{"Name", "Email"})
+	for _, sender := range senders {
+		if err := writer.Write([]string{csvText(sender.Name), csvText(sender.Address)}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
+}
+
+func (a *App) exportGroup(w http.ResponseWriter, r *http.Request, user session) {
+	id, ok := positiveID(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	group, err := a.Store.Group(r.Context(), user.ID, id)
+	if err != nil {
+		a.lookupError(w, r, err)
+		return
+	}
+	writer := downloadCSV(w, fmt.Sprintf("group-%d.csv", id))
+	_ = writer.Write([]string{"Email"})
+	for _, address := range group.Addresses {
+		if err := writer.Write([]string{csvText(address)}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
+}
+
+func downloadCSV(w http.ResponseWriter, filename string) *csv.Writer {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	_, _ = io.WriteString(w, "\ufeff")
+	writer := csv.NewWriter(w)
+	writer.UseCRLF = true
+	return writer
 }
 
 func csvText(value string) string {

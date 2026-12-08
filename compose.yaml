@@ -6,10 +6,22 @@ x-mailer: &mailer
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  volumes:
+    - image-files:/var/lib/mailer/images
 
 x-database: &database
   DATABASE_URL: postgres://mailer@postgres:5432/mailer?sslmode=disable
   PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+x-images: &image-settings
+  IMAGE_STORAGE: ${IMAGE_STORAGE:-postgres}
+  IMAGE_FILES_DIR: ${IMAGE_FILES_DIR:-}
+  IMAGE_S3_ENDPOINT: ${IMAGE_S3_ENDPOINT:-}
+  IMAGE_S3_REGION: ${IMAGE_S3_REGION:-}
+  IMAGE_S3_BUCKET: ${IMAGE_S3_BUCKET:-}
+  IMAGE_S3_ACCESS_KEY_ID: ${IMAGE_S3_ACCESS_KEY_ID:-}
+  IMAGE_S3_SECRET_ACCESS_KEY: ${IMAGE_S3_SECRET_ACCESS_KEY:-}
+  IMAGE_CDN_BASE_URL: ${IMAGE_CDN_BASE_URL:-}
 
 services:
   postgres:
@@ -45,8 +57,13 @@ services:
     <<: *mailer
     command: ["serve"]
     environment:
-      <<: *database
+      <<: [*database, *image-settings]
       REDIS_URL: redis://redis:6379/0
+      ADMIN_SETTINGS_KEY: ${ADMIN_SETTINGS_KEY:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_ADDR: ${METRICS_ADDR:-:9090}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       BATCH_SIZE: ${BATCH_SIZE:-20}
       SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
       BATCH_PAUSE: ${BATCH_PAUSE:-15s}
@@ -78,7 +95,7 @@ services:
     command: ["worker"]
     stop_grace_period: 35s
     environment:
-      <<: *database
+      <<: [*database, *image-settings]
       MAIL_MODE: ${MAIL_MODE:-test}
       BATCH_SIZE: ${BATCH_SIZE:-20}
       SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
@@ -127,3 +144,4 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  image-files:

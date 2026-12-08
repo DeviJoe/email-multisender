@@ -17,6 +17,7 @@ type MessageDraft struct {
 	Newsletter                                                bool
 	Schedule                                                  string
 	Templated                                                 bool
+	VisualEditor                                              bool
 	Variables                                                 string
 }
 

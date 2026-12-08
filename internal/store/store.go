@@ -19,7 +19,8 @@ var ErrMissingImage = errors.New("одно из изображений недо�
 var ErrMissingGroup = errors.New("одна из выбранных групп недоступна")
 
 type Store struct {
-	DB *pgxpool.Pool
+	DB           *pgxpool.Pool
+	ImagesConfig ImageStorage
 }
 
 func (s Store) Migrate(ctx context.Context) error {
@@ -65,14 +66,26 @@ type Account struct {
 
 func (s Store) Account(ctx context.Context, username string) (Account, error) {
 	var account Account
-	err := s.DB.QueryRow(ctx, "SELECT id, username, password_hash FROM accounts WHERE username = $1", username).
+	err := s.DB.QueryRow(ctx, "SELECT id, username, password_hash FROM accounts WHERE username = $1 AND auth_provider = 'local' AND NOT disabled", username).
 		Scan(&account.ID, &account.Username, &account.PasswordHash)
 	return account, err
 }
 
 func (s Store) CreateAccount(ctx context.Context, username, hash string) error {
-	_, err := s.DB.Exec(ctx, "INSERT INTO accounts (username, password_hash) VALUES ($1, $2)", username, hash)
-	return err
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(811295609)"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO accounts (username, password_hash, role_name)
+		VALUES ($1, $2, CASE WHEN EXISTS (SELECT 1 FROM accounts WHERE auth_provider = 'local'
+			AND role_name = 'admin' AND NOT disabled) THEN 'operator' ELSE 'admin' END)`, username, hash); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s Store) DefaultGateway(ctx context.Context, owner int64) (string, error) {

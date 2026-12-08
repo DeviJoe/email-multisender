@@ -1,0 +1,15 @@
+.admin-layout { min-height: 100dvh; }
+.admin-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; padding: 1rem clamp(1rem, 4vw, 3rem); background: var(--surface); border-bottom: 1px solid var(--line); }
+.admin-shell { width: min(100%, 1170px); margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); }
+.admin-tabs { margin-bottom: 1.5rem; border-bottom: 1px solid var(--line); padding-bottom: .65rem; }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
+.admin-row { padding: .8rem 1rem; overflow-wrap: anywhere; }
+.admin-row + .admin-row { border-top: 1px solid var(--line); }
+.admin-row-form { margin-top: .75rem; }
+.admin-row .inline-check, .admin-layout .stack .inline-check { display: flex; align-items: center; gap: .45rem; }
+.admin-layout .stack .inline-check input { margin: 0; }
+.admin-row .page-tools, .admin-layout .stack .page-tools { justify-content: flex-start; }
+.admin-action { margin-top: .65rem; }
+.token-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.auth-help { margin-bottom: .9rem; }
+#issued-token { margin-top: .45rem; font-family: ui-monospace, monospace; }

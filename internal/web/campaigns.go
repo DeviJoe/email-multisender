@@ -17,13 +17,17 @@ import (
 )
 
 func (a *App) compose(w http.ResponseWriter, r *http.Request, user session) {
+	if !user.CanWrite {
+		http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
+		return
+	}
 	gateway, err := a.defaultGateway(r, user)
 	if err != nil {
 		a.lookupError(w, r, err)
 		return
 	}
 	a.showComposer(w, r, http.StatusOK, page{User: user, Draft: draft{MessageDraft: store.MessageDraft{
-		Gateway: gateway, SenderName: "VRN CTF", Format: "markdown", Newsletter: true,
+		Gateway: gateway, SenderName: "VRN CTF", Format: "markdown", Newsletter: true, VisualEditor: true,
 	}}})
 }
 
@@ -137,6 +141,7 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 			Format: form.Get("format"), Body: form.Get("body"), Groups: groups, BccGroups: bccGroups,
 			Newsletter: form.Get("newsletter") == "on", Schedule: form.Get("schedule"),
 			Templated: form.Get("templated") == "on", Variables: form.Get("variables"),
+			VisualEditor: form.Get("visual_editor") == "on",
 		},
 	}
 	invalid := func(message string) {

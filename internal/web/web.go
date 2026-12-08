@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/cipher"
 	"embed"
 	"errors"
 	"html/template"
@@ -20,18 +21,22 @@ import (
 var files embed.FS
 
 type App struct {
-	Store         store.Store
-	Redis         *redis.Client
-	Postbox, SMTP GatewayConfig
-	Mode          string
-	SecureCookie  bool
-	Location      *time.Location
-	PublicBaseURL string
-	BatchSize     int
-	SendInterval  time.Duration
-	BatchPause    time.Duration
+	Store          store.Store
+	Redis          *redis.Client
+	Postbox, SMTP  GatewayConfig
+	Mode           string
+	SecureCookie   bool
+	Location       *time.Location
+	PublicBaseURL  string
+	BatchSize      int
+	SendInterval   time.Duration
+	BatchPause     time.Duration
+	SettingsCipher cipher.AEAD
+	SwaggerEnabled bool
+	MetricsEnabled bool
 
 	templates *template.Template
+	metrics   *appMetrics
 }
 
 type draft struct {
@@ -52,6 +57,8 @@ type page struct {
 	Zone                            string
 	TrackingEnabled                 bool
 	User                            session
+	Admin                           adminPage
+	OIDCEnabled, LDAPEnabled        bool
 	Draft                           draft
 	SenderProfiles                  []store.SenderProfile
 	SenderProfile                   store.SenderProfile
@@ -109,6 +116,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /login", a.login)
 	mux.HandleFunc("POST /login", a.login)
+	mux.HandleFunc("GET /auth/oidc/start", a.oidcStart)
+	mux.HandleFunc("GET /auth/oidc/callback", a.oidcCallback)
 	mux.HandleFunc("POST /logout", a.authenticated(a.logout))
 	mux.HandleFunc("GET /{$}", a.authenticated(a.compose))
 	mux.HandleFunc("POST /campaigns", a.authenticated(a.enqueue))
@@ -127,6 +136,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /unsubscribe/{token}", a.unsubscribe)
 	mux.HandleFunc("GET /campaigns/{id}/preview", a.authenticated(a.historyPreview))
 	mux.HandleFunc("POST /preview", a.authenticated(a.preview))
+	mux.HandleFunc("POST /editor/convert", a.authenticated(a.convertEditor))
 	mux.HandleFunc("GET /images", a.authenticated(a.images))
 	mux.HandleFunc("POST /images", a.authenticated(a.uploadImage))
 	mux.HandleFunc("POST /images/{id}/delete", a.authenticated(a.deleteImage))
@@ -135,11 +145,13 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /images/{id}", a.authenticated(a.image))
 	mux.HandleFunc("GET /groups", a.authenticated(a.groups))
 	mux.HandleFunc("GET /groups/{id}", a.authenticated(a.groups))
+	mux.HandleFunc("GET /groups/{id}/export.csv", a.authenticated(a.exportGroup))
 	mux.HandleFunc("POST /groups/import-csv", a.authenticated(a.importCSV))
 	mux.HandleFunc("POST /groups", a.authenticated(a.saveGroup))
 	mux.HandleFunc("POST /groups/{id}", a.authenticated(a.saveGroup))
 	mux.HandleFunc("POST /groups/{id}/delete", a.authenticated(a.deleteGroup))
 	mux.HandleFunc("GET /senders", a.authenticated(a.senders))
+	mux.HandleFunc("GET /senders/export.csv", a.authenticated(a.exportSenders))
 	mux.HandleFunc("GET /gateways", a.authenticated(a.gateways))
 	mux.HandleFunc("POST /gateways/default", a.authenticated(a.saveDefaultGateway))
 	mux.HandleFunc("GET /senders/{id}", a.authenticated(a.senders))
@@ -147,6 +159,11 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /senders/{id}", a.authenticated(a.saveSender))
 	mux.HandleFunc("POST /senders/{id}/delete", a.authenticated(a.deleteSender))
 	mux.HandleFunc("GET /queue", a.authenticated(a.queue))
+	a.registerAdmin(mux)
+	a.registerAPI(mux)
+	if a.MetricsEnabled {
+		a.metrics = newAppMetrics(a)
+	}
 
 	origin := http.NewCrossOriginProtection()
 	// The RFC 8058 POST is authenticated by the unguessable recipient token.
@@ -162,7 +179,12 @@ func (a *App) Handler() http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
-		protected.ServeHTTP(w, r.WithContext(ctx))
+		request := r.WithContext(ctx)
+		if a.metrics != nil {
+			a.metrics.observe(protected, w, request)
+		} else {
+			protected.ServeHTTP(w, request)
+		}
 	})
 }
 
@@ -177,6 +199,13 @@ func (a *App) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) render(w http.ResponseWriter, code int, data page) {
+	if data.Page == "login" && a.Store.DB != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		oidc, _ := a.Store.AuthProvider(ctx, "oidc")
+		ldap, _ := a.Store.AuthProvider(ctx, "ldap")
+		data.OIDCEnabled, data.LDAPEnabled = oidc.Enabled, ldap.Enabled
+	}
 	data.SenderAddresses = a.allSenderAddresses()
 	data.Mode = a.Mode
 	gateway := a.gatewayConfig(data.Campaign.Gateway)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/mail"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -224,8 +223,8 @@ func textContent(node *html.Node, output *bytes.Buffer) {
 	}
 }
 
-// EmbedImages turns available library images into inline attachments and removes missing sources.
-func EmbedImages(source string, available []uuid.UUID) (string, error) {
+// RewriteImageSources replaces available library images and removes sources for deleted images.
+func RewriteImageSources(source string, available map[uuid.UUID]string) (string, error) {
 	nodes, err := fragment(source)
 	if err != nil {
 		return "", err
@@ -238,10 +237,10 @@ func EmbedImages(source string, available []uuid.UUID) (string, error) {
 			}
 			for index, attr := range node.Attr {
 				if id := imageID(attr.Val); attr.Key == "src" && id != uuid.Nil {
-					if slices.Contains(available, id) {
-						node.Attr[index].Val = "cid:" + ContentID(id)
+					if replacement, ok := available[id]; ok {
+						node.Attr[index].Val = replacement
 					} else {
-						node.Attr = slices.Delete(node.Attr, index, index+1)
+						node.Attr = append(node.Attr[:index], node.Attr[index+1:]...)
 					}
 					return
 				}

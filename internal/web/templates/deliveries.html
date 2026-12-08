@@ -8,7 +8,7 @@
     {{if eq .Campaign.QueueState "cancelled"}}<span class="badge">Очередь отменена</span>{{end}}
   </div>
   {{end}}
-  <div class="campaign-actions campaign-toolbar">
+  {{if .User.CanWrite}}<div class="campaign-actions campaign-toolbar">
     <a class="button secondary compact" href="/campaigns/{{.Campaign.ID}}/edit">Открыть в редакторе</a>
     {{if not .Campaign.Pending}}
     <form class="campaign-actions" method="post" action="/campaigns/{{.Campaign.ID}}/history">
@@ -33,7 +33,7 @@
       <button class="button secondary compact" name="state" value="cancelled">Отменить оставшиеся</button>
     </form>
     {{end}}
-  </div>
+  </div>{{end}}
   <div class="campaign-summary">
     <div><small>Получателей</small><strong>{{.Campaign.Total}}</strong></div>
     <div><small>{{if eq .Campaign.Mode "test"}}Обработано в тесте{{else}}Принято Postbox{{end}}</small><strong>{{.Campaign.Sent}}</strong></div>
