@@ -13,7 +13,7 @@ type MessageDraft struct {
 	SenderAddress, SenderName, Subject, To, Bcc, Format, Body string
 	Gateway                                                   string
 	SenderProfileID                                           int64
-	Groups                                                    []int64
+	Groups, BccGroups                                         []int64
 	Newsletter                                                bool
 	Schedule                                                  string
 	Templated                                                 bool
@@ -72,18 +72,29 @@ func (s Store) SaveMessage(ctx context.Context, owner int64, item SavedMessage, 
 	if err != nil {
 		return 0, err
 	}
+	if len(images) != 0 {
+		// Lock images before editing links so concurrent image deletion takes the same locks in the same order.
+		rows, err := tx.Query(ctx, "SELECT id FROM images WHERE owner_id = $1 AND id = ANY($2) ORDER BY id FOR KEY SHARE", owner, images)
+		if err != nil {
+			return 0, err
+		}
+		available, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return 0, err
+		}
+		if len(available) != len(images) {
+			return 0, ErrMissingImage
+		}
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM saved_message_images WHERE message_id = $1", id); err != nil {
 		return 0, err
 	}
 	if len(images) != 0 {
-		rows, err := tx.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
 			INSERT INTO saved_message_images (message_id, image_id)
-			SELECT $1, id FROM images WHERE owner_id = $2 AND id = ANY($3) FOR KEY SHARE`, id, owner, images)
+			SELECT $1, unnest($2::uuid[])`, id, images)
 		if err != nil {
 			return 0, err
-		}
-		if rows.RowsAffected() != int64(len(images)) {
-			return 0, ErrMissingImage
 		}
 	}
 	return id, tx.Commit(ctx)

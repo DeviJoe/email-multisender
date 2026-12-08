@@ -15,12 +15,13 @@
         <strong class="media-name" title="{{.Name}}">{{.Name}}</strong>
       </a>
       <small>{{.Size}} Б · {{when .CreatedAt}}</small>
-      {{if .InUse}}<small>Используется в письме</small>{{else}}
+      {{if .InUse}}<small>Используется в письме, черновике или шаблоне</small>{{end}}
       <form method="post" action="/images/{{.ID}}/delete">
         <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
-        <button class="button secondary compact danger" type="submit" data-confirm="Удалить изображение из библиотеки?">Удалить</button>
+        <button class="button secondary compact danger" type="submit" name="confirmation" value=""
+          {{if .InUse}}data-confirmation="used" data-confirm="Удалить используемое изображение? Получатели будущих писем его не увидят. Встроенные копии в уже отправленных письмах сохранятся. В черновиках и шаблонах потребуется заменить или убрать изображение."
+          {{else}}data-confirmation="unused" data-confirm="Удалить изображение из библиотеки?"{{end}}>Удалить</button>
       </form>
-      {{end}}
     </li>
     {{end}}
   </ul>

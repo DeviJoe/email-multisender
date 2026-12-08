@@ -15,9 +15,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/google/uuid"
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 func (a *App) uploadImage(w http.ResponseWriter, r *http.Request, user session) {
@@ -127,10 +127,16 @@ func (a *App) deleteImage(w http.ResponseWriter, r *http.Request, user session) 
 		http.NotFound(w, r)
 		return
 	}
-	err = a.Store.DeleteImage(r.Context(), user.ID, id)
+	confirmation := r.PostForm.Get("confirmation")
+	if confirmation != "unused" && confirmation != "used" {
+		http.Error(w, "Подтвердите удаление изображения.", http.StatusBadRequest)
+		return
+	}
+	err = a.Store.DeleteImage(r.Context(), user.ID, id, confirmation == "used")
 	switch {
 	case errors.Is(err, store.ErrImageInUse):
-		a.showImages(w, r, http.StatusConflict, page{Page: "images", Title: "Изображения", User: user, Error: err.Error()})
+		a.showImages(w, r, http.StatusConflict, page{Page: "images", Title: "Изображения", User: user,
+			Error: "Изображение используется в письме, черновике или шаблоне. Подтвердите удаление после предупреждения."})
 	case err != nil:
 		a.lookupError(w, r, err)
 	default:

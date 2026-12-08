@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/DeviJoe/email-multisender/internal/content"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (a *App) groups(w http.ResponseWriter, r *http.Request, user session) {
@@ -74,4 +74,17 @@ func (a *App) saveGroup(w http.ResponseWriter, r *http.Request, user session) {
 	default:
 		http.Redirect(w, r, "/groups", http.StatusSeeOther)
 	}
+}
+
+func (a *App) deleteGroup(w http.ResponseWriter, r *http.Request, user session) {
+	id, ok := positiveID(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := a.Store.DeleteGroup(r.Context(), user.ID, id); err != nil {
+		a.lookupError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/groups", http.StatusSeeOther)
 }

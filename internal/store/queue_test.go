@@ -212,4 +212,101 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 	if err := s.Unsubscribe(ctx, first.CorrelationID); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Run("campaign batches and required pause", func(t *testing.T) {
+		if err := s.SaveGroup(ctx, account.ID, 0, "Скрытые получатели", []string{"e@example.invalid", "h@example.invalid"}); err != nil {
+			t.Fatal(err)
+		}
+		group, err := s.Groups(ctx, account.ID, IDPage{})
+		if err != nil || len(group) < 1 {
+			t.Fatalf("group setup: %+v, %v", group, err)
+		}
+		groupID := group[0].ID
+		batchInput := CampaignInput{
+			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "Партии", Mode: "test"},
+			RequestID: uuid.New(), BatchSize: 2,
+			To:        []string{"a@example.com", "d@example.invalid", "e@example.invalid", "f@example.invalid", "g@example.invalid"},
+			BccGroups: []int64{groupID},
+		}
+		id, err := s.Enqueue(ctx, account.ID, batchInput)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deliveries, err := s.DeliveryReport(ctx, account.ID, id, false)
+		if err != nil || len(deliveries) != 6 {
+			t.Fatalf("batch audience: %+v, %v", deliveries, err)
+		}
+		for i, batch := range []int{0, 1, 1, 2, 2, 3} {
+			if deliveries[i].BatchNumber != batch {
+				t.Fatalf("delivery %s: batch %d, want %d", deliveries[i].Address, deliveries[i].BatchNumber, batch)
+			}
+		}
+		if !deliveries[2].BlindCopy {
+			t.Fatal("duplicate visible recipient lost blind copy status")
+		}
+		if err := s.DeleteGroup(ctx, account.ID+1, groupID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("group deletion by another account: %v", err)
+		}
+		if err := s.DeleteGroup(ctx, account.ID, groupID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Audience(ctx, account.ID, batchInput); !errors.Is(err, ErrMissingGroup) {
+			t.Fatalf("deleted group still expands: %v", err)
+		}
+		if _, err := s.DB.Exec(ctx, "UPDATE send_schedule SET next_send_at = now(), batch_count = 0"); err != nil {
+			t.Fatal(err)
+		}
+		for _, delivery := range deliveries[1:3] {
+			job, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize)
+			if err != nil || !claimed || job.DeliveryID != delivery.ID {
+				t.Fatalf("first batch: %d, %t, %v", job.DeliveryID, claimed, err)
+			}
+		}
+		if _, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize); err != nil || claimed {
+			t.Fatalf("second batch skipped the pause: %t, %v", claimed, err)
+		}
+		if _, err := s.DB.Exec(ctx, "UPDATE campaigns SET last_dispatch_at = now() - interval '2 minutes' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		if job, claimed, err := s.Claim(ctx, "test", 0, time.Minute, MaxBatchSize); err != nil || !claimed || job.DeliveryID != deliveries[3].ID {
+			t.Fatalf("second batch did not resume: %d, %t, %v", job.DeliveryID, claimed, err)
+		}
+	})
+
+	t.Run("deleting an image used by a campaign and draft", func(t *testing.T) {
+		image := Image{ID: uuid.New(), Name: "banner.png", MediaType: "image/png", Bytes: []byte("fixture")}
+		if err := s.SaveImage(ctx, account.ID, image); err != nil {
+			t.Fatal(err)
+		}
+		imageIDs := []uuid.UUID{image.ID}
+		message, err := s.SaveMessage(ctx, account.ID, SavedMessage{Kind: "draft", Title: "Баннер"}, imageIDs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := s.Enqueue(ctx, account.ID, CampaignInput{
+			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "Баннер", Mode: "test"},
+			RequestID: uuid.New(), To: []string{"recipient@example.invalid"}, Images: imageIDs,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteImage(ctx, account.ID, image.ID, false); !errors.Is(err, ErrImageInUse) {
+			t.Fatalf("unconfirmed deletion: %v", err)
+		}
+		if err := s.DeleteImage(ctx, account.ID+1, image.ID, true); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("deletion by another account: %v", err)
+		}
+		if err := s.DeleteImage(ctx, account.ID, image.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Image(ctx, account.ID, image.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("deleted image is accessible: %v", err)
+		}
+		if _, err := s.SavedMessage(ctx, account.ID, message); err != nil {
+			t.Fatalf("draft was deleted: %v", err)
+		}
+		if images, err := s.CampaignImages(ctx, id); err != nil || len(images) != 0 {
+			t.Fatalf("queued campaign still embeds deleted image: %+v, %v", images, err)
+		}
+	})
 }

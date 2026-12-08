@@ -33,7 +33,15 @@
         <p class="hint" id="csv-feedback" role="status" hidden></p>
       </div>
     </div>
-    <div class="card-footer"><button class="button primary" type="submit">{{if .Group.ID}}Сохранить группу{{else}}Создать группу{{end}}</button></div>
+    <div class="card-footer">
+      {{if .Group.ID}}<button class="button secondary danger" type="submit" form="delete-group" data-confirm="Удалить группу? Адреса уже поставленных в очередь рассылок сохранятся.">Удалить группу</button>{{end}}
+      <button class="button primary" type="submit">{{if .Group.ID}}Сохранить группу{{else}}Создать группу{{end}}</button>
+    </div>
   </form>
+  {{if .Group.ID}}
+  <form id="delete-group" method="post" action="/groups/{{.Group.ID}}/delete">
+    <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+  </form>
+  {{end}}
 </div>
 {{end}}

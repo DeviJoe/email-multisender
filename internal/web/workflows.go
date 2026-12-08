@@ -9,17 +9,17 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 func (a *App) audiencePreview(w http.ResponseWriter, r *http.Request, user session) {
-	groups, err := selectedGroups(r.PostForm["groups"])
+	groups, bccGroups, err := selectedGroups(r.PostForm)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	input, err := parseAudience(r.PostForm.Get("to"), r.PostForm.Get("bcc"), groups)
+	input, err := parseAudience(r.PostForm.Get("to"), r.PostForm.Get("bcc"), groups, bccGroups)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -34,16 +34,19 @@ func (a *App) audiencePreview(w http.ResponseWriter, r *http.Request, user sessi
 		return
 	}
 	label := ""
+	batches := 0
+	size := max(1, a.BatchSize)
 	if audience.Eligible() > 0 {
 		intervals := audience.Eligible() - 1
-		batches := intervals / max(1, a.BatchSize)
+		pauses := intervals / size
+		batches = pauses + 1
 		// The worker checks for new jobs every 250ms.
 		round := func(d time.Duration) time.Duration {
 			const tick = 250 * time.Millisecond
 			return (d + tick - 1) / tick * tick
 		}
-		duration := time.Duration(intervals-batches)*round(a.SendInterval) +
-			time.Duration(batches)*round(max(a.SendInterval, a.BatchPause))
+		duration := time.Duration(intervals-pauses)*round(a.SendInterval) +
+			time.Duration(pauses)*round(max(a.SendInterval, a.BatchPause))
 		minutes := int((duration + time.Minute - 1) / time.Minute)
 		switch {
 		case minutes <= 1:
@@ -57,8 +60,9 @@ func (a *App) audiencePreview(w http.ResponseWriter, r *http.Request, user sessi
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		Total, Eligible, Unsubscribed, Complaints, HardBounces int
+		Batches, BatchSize                                     int
 		Duration                                               string
-	}{audience.Total, audience.Eligible(), audience.Unsubscribed, audience.Complaints, audience.HardBounces, label})
+	}{audience.Total, audience.Eligible(), audience.Unsubscribed, audience.Complaints, audience.HardBounces, batches, size, label})
 }
 
 func (a *App) setQueueState(w http.ResponseWriter, r *http.Request, user session) {
@@ -129,7 +133,8 @@ func (a *App) saveMessage(w http.ResponseWriter, r *http.Request, user session, 
 	editable := input.MessageDraft
 	if intent == "save_template" {
 		id, kind = input.TemplateID, "template"
-		editable.To, editable.Bcc, editable.Schedule, editable.Groups = "", "", "", nil
+		editable.To, editable.Bcc, editable.Schedule = "", "", ""
+		editable.Groups, editable.BccGroups = nil, nil
 	}
 	title := fmt.Sprintf("%.200s", editable.Subject)
 	if title == "" {

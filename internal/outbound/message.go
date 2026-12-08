@@ -14,6 +14,7 @@ import (
 
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 func message(job store.Job, images []store.Image, now time.Time, headers textproto.MIMEHeader) ([]byte, error) {
@@ -40,6 +41,17 @@ func message(job store.Job, images []store.Image, now time.Time, headers textpro
 		return nil, err
 	}
 	htmlBody := job.HTML
+	if strings.Contains(htmlBody, "/images/") {
+		available := make([]uuid.UUID, 0, len(images))
+		for _, image := range images {
+			available = append(available, image.ID)
+		}
+		var err error
+		htmlBody, err = content.EmbedImages(htmlBody, available)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(images) == 0 {
 		if err := writePart(alternative, "text/html; charset=UTF-8", "", []byte(htmlBody)); err != nil {
 			return nil, err
@@ -47,11 +59,6 @@ func message(job store.Job, images []store.Image, now time.Time, headers textpro
 	} else {
 		var relatedBody bytes.Buffer
 		related := multipart.NewWriter(&relatedBody)
-		var err error
-		htmlBody, err = content.EmbedImages(htmlBody)
-		if err != nil {
-			return nil, err
-		}
 		if err := writePart(related, "text/html; charset=UTF-8", "", []byte(htmlBody)); err != nil {
 			return nil, err
 		}

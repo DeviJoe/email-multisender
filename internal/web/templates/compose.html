@@ -61,7 +61,14 @@
       <details class="group-picker" id="group-picker" {{if .SelectedGroups}}open{{end}}>
         <summary>Добавить группы</summary>
         <div id="selected-groups" class="selected-groups">
-          {{range .SelectedGroups}}<label><input type="checkbox" name="groups" value="{{.ID}}" checked><span>{{.Name}}</span></label>{{end}}
+          {{range .SelectedGroups}}
+          <div class="selected-group">
+            <label><input type="checkbox" name="groups" value="{{.ID}}" checked><span>{{.Name}}</span></label>
+            <select name="group_role_{{.ID}}" aria-label="Поле доставки для группы «{{.Name}}»">
+              <option value="to">Кому</option><option value="bcc" {{if .BlindCopy}}selected{{end}}>Скрытая копия</option>
+            </select>
+          </div>
+          {{end}}
         </div>
         <div class="checkbox-list" data-picker-items>
           {{range .GroupPicker.Items}}

@@ -142,3 +142,11 @@ func (s Store) SaveGroup(ctx context.Context, owner, id int64, name string, addr
 	}
 	return err
 }
+
+func (s Store) DeleteGroup(ctx context.Context, owner, id int64) error {
+	result, err := s.DB.Exec(ctx, "DELETE FROM mailing_groups WHERE owner_id = $1 AND id = $2", owner, id)
+	if err == nil && result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}

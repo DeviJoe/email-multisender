@@ -67,7 +67,7 @@ type page struct {
 	pagination
 	GroupPicker    picker[store.Group]
 	SenderPicker   picker[store.SenderProfile]
-	SelectedGroups []store.Group
+	SelectedGroups []selectedGroup
 	SelectedSender store.SenderProfile
 }
 
@@ -138,6 +138,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /groups/import-csv", a.authenticated(a.importCSV))
 	mux.HandleFunc("POST /groups", a.authenticated(a.saveGroup))
 	mux.HandleFunc("POST /groups/{id}", a.authenticated(a.saveGroup))
+	mux.HandleFunc("POST /groups/{id}/delete", a.authenticated(a.deleteGroup))
 	mux.HandleFunc("GET /senders", a.authenticated(a.senders))
 	mux.HandleFunc("GET /gateways", a.authenticated(a.gateways))
 	mux.HandleFunc("POST /gateways/default", a.authenticated(a.saveDefaultGateway))

@@ -39,10 +39,13 @@ func (a *App) showComposer(w http.ResponseWriter, r *http.Request, code int, dat
 		a.internalError(w, err)
 		return
 	}
-	data.SelectedGroups, err = a.Store.SelectedGroups(r.Context(), data.User.ID, data.Draft.Groups)
+	groups, err := a.Store.SelectedGroups(r.Context(), data.User.ID, slices.Concat(data.Draft.Groups, data.Draft.BccGroups))
 	if err != nil {
 		a.internalError(w, err)
 		return
+	}
+	for _, group := range groups {
+		data.SelectedGroups = append(data.SelectedGroups, selectedGroup{Group: group, BlindCopy: slices.Contains(data.Draft.BccGroups, group.ID)})
 	}
 	if data.Draft.Gateway == "" {
 		data.Draft.Gateway = store.GatewayDevijoe
@@ -75,26 +78,38 @@ func (a *App) showComposer(w http.ResponseWriter, r *http.Request, code int, dat
 	a.render(w, code, data)
 }
 
-func selectedGroups(values []string) ([]int64, error) {
+type selectedGroup struct {
+	store.Group
+	BlindCopy bool
+}
+
+func selectedGroups(form url.Values) (groups, bccGroups []int64, err error) {
+	values := form["groups"]
 	if len(values) > 100 {
-		return nil, errors.New("Можно указать до 100 групп.")
+		return nil, nil, errors.New("Можно указать до 100 групп.")
 	}
-	ids := make([]int64, 0, len(values))
 	seen := make(map[int64]bool, len(values))
 	for _, value := range values {
 		id, ok := positiveID(value)
 		if !ok {
-			return ids, store.ErrMissingGroup
+			return groups, bccGroups, store.ErrMissingGroup
 		}
 		if !seen[id] {
 			seen[id] = true
-			ids = append(ids, id)
+			switch form.Get("group_role_" + strconv.FormatInt(id, 10)) {
+			case "", "to":
+				groups = append(groups, id)
+			case "bcc":
+				bccGroups = append(bccGroups, id)
+			default:
+				return groups, bccGroups, errors.New("Выберите «Кому» или «Скрытая копия» для группы.")
+			}
 		}
 	}
-	return ids, nil
+	return groups, bccGroups, nil
 }
 
-func parseAudience(to, bcc string, groups []int64) (store.CampaignInput, error) {
+func parseAudience(to, bcc string, groups, bccGroups []int64) (store.CampaignInput, error) {
 	visible, err := content.Addresses(to)
 	if err != nil {
 		return store.CampaignInput{}, fmt.Errorf("Поле «Кому» — %w", err)
@@ -103,12 +118,12 @@ func parseAudience(to, bcc string, groups []int64) (store.CampaignInput, error) 
 	if err != nil {
 		return store.CampaignInput{}, fmt.Errorf("Поле «Скрытая копия» — %w", err)
 	}
-	return store.CampaignInput{To: visible, Bcc: hidden, Groups: groups}, nil
+	return store.CampaignInput{To: visible, Bcc: hidden, Groups: groups, BccGroups: bccGroups}, nil
 }
 
 func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 	form := r.PostForm
-	groups, groupErr := selectedGroups(form["groups"])
+	groups, bccGroups, groupErr := selectedGroups(form)
 	draftID, _ := positiveID(form.Get("draft_id"))
 	templateID, _ := positiveID(form.Get("template_id"))
 	historyID, _ := positiveID(form.Get("history_id"))
@@ -119,7 +134,7 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 			SenderName: strings.TrimSpace(form.Get("sender_name")), SenderAddress: form.Get("sender_address"),
 			Gateway: form.Get("gateway"),
 			Subject: strings.TrimSpace(form.Get("subject")), To: form.Get("to"), Bcc: form.Get("bcc"),
-			Format: form.Get("format"), Body: form.Get("body"), Groups: groups,
+			Format: form.Get("format"), Body: form.Get("body"), Groups: groups, BccGroups: bccGroups,
 			Newsletter: form.Get("newsletter") == "on", Schedule: form.Get("schedule"),
 			Templated: form.Get("templated") == "on", Variables: form.Get("variables"),
 		},
@@ -235,7 +250,7 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 			newsletter = false
 		}
 	} else {
-		campaignInput, err = parseAudience(input.To, input.Bcc, input.Groups)
+		campaignInput, err = parseAudience(input.To, input.Bcc, input.Groups, input.BccGroups)
 		if err != nil {
 			invalid(err.Error())
 			return
@@ -269,6 +284,7 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 		TestMessage: isTest, ScheduledAt: scheduledAt,
 	}
 	campaignInput.Images = body.Images
+	campaignInput.BatchSize = a.BatchSize
 	campaignInput.SourceFormat, campaignInput.SourceBody = input.Format, input.Body
 	if input.Templated {
 		campaignInput.SourceTemplate = &store.TemplateSource{Subject: input.Subject, Variables: input.Variables}

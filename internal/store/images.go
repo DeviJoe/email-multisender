@@ -74,7 +74,7 @@ func (s Store) CampaignImages(ctx context.Context, campaign int64) ([]Image, err
 	})
 }
 
-func (s Store) DeleteImage(ctx context.Context, owner int64, id uuid.UUID) error {
+func (s Store) DeleteImage(ctx context.Context, owner int64, id uuid.UUID, confirmInUse bool) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -84,14 +84,26 @@ func (s Store) DeleteImage(ctx context.Context, owner int64, id uuid.UUID) error
 	if err := tx.QueryRow(ctx, "SELECT id FROM images WHERE id = $1 AND owner_id = $2 FOR UPDATE", id, owner).Scan(&id); err != nil {
 		return err
 	}
-	result, err := tx.Exec(ctx, `
-		DELETE FROM images WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM campaign_images WHERE image_id = $1)
-			AND NOT EXISTS (SELECT 1 FROM saved_message_images WHERE image_id = $1)`, id)
-	if err != nil {
-		return err
+	if confirmInUse {
+		if _, err := tx.Exec(ctx, "DELETE FROM campaign_images WHERE image_id = $1", id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM saved_message_images WHERE image_id = $1", id); err != nil {
+			return err
+		}
+	} else {
+		var inUse bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM campaign_images WHERE image_id = $1)
+			OR EXISTS (SELECT 1 FROM saved_message_images WHERE image_id = $1)`, id).Scan(&inUse)
+		if err != nil {
+			return err
+		}
+		if inUse {
+			return ErrImageInUse
+		}
 	}
-	if result.RowsAffected() == 0 {
-		return ErrImageInUse
+	if _, err := tx.Exec(ctx, "DELETE FROM images WHERE id = $1", id); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

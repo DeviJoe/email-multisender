@@ -13,6 +13,7 @@ import (
 const (
 	GatewayDevijoe = "devijoe"
 	GatewayKotz1k  = "kotz1k"
+	MaxBatchSize   = 200
 )
 
 type Campaign struct {
@@ -35,8 +36,9 @@ type Campaign struct {
 type CampaignInput struct {
 	Campaign
 	RequestID                uuid.UUID
+	BatchSize                int
 	To, Bcc                  []string
-	Groups                   []int64
+	Groups, BccGroups        []int64
 	Images                   []uuid.UUID
 	SourceFormat, SourceBody string
 	SourceTemplate           *TemplateSource
@@ -99,15 +101,24 @@ func (s Store) Enqueue(ctx context.Context, owner int64, input CampaignInput) (i
 	if readyAt.IsZero() {
 		readyAt = time.Now()
 	}
+	size := input.BatchSize
+	if size <= 0 || size > MaxBatchSize {
+		size = MaxBatchSize
+	}
+	eligible := 0
 	_, err = tx.CopyFrom(ctx, pgx.Identifier{"deliveries"},
-		[]string{"campaign_id", "address", "blind_copy", "status", "exclusion_reason", "ready_at"},
+		[]string{"campaign_id", "address", "blind_copy", "status", "exclusion_reason", "ready_at", "batch_number"},
 		pgx.CopyFromSlice(len(recipients), func(index int) ([]any, error) {
 			recipient := recipients[index]
 			status := "queued"
+			batch := 0
 			if recipient.Exclusion != "" {
 				status = "excluded"
+			} else {
+				batch = eligible/size + 1
+				eligible++
 			}
-			return []any{id, recipient.Address, recipient.BlindCopy, status, recipient.Exclusion, readyAt}, nil
+			return []any{id, recipient.Address, recipient.BlindCopy, status, recipient.Exclusion, readyAt, batch}, nil
 		}))
 	if err != nil {
 		return 0, err
@@ -185,7 +196,7 @@ type Delivery struct {
 	Status, Detail        string
 	Exclusion, QueueState string
 	BlindCopy             bool
-	Attempts              int
+	Attempts, BatchNumber int
 	ReadyAt, UpdatedAt    time.Time
 }
 
@@ -195,7 +206,7 @@ type DeliveryPage struct {
 }
 
 const deliveryColumns = `d.id, c.id, c.subject, d.address, d.status, d.detail, d.exclusion_reason,
-	c.queue_state, d.blind_copy, d.attempts, d.ready_at, d.updated_at`
+	c.queue_state, d.blind_copy, d.attempts, d.ready_at, d.updated_at, d.batch_number`
 
 func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page DeliveryPage, status, address string) ([]Delivery, error) {
 	order, boundary := " ASC ", " > "
@@ -226,14 +237,13 @@ func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page Deliv
 func scanDelivery(row pgx.CollectableRow) (Delivery, error) {
 	var d Delivery
 	err := row.Scan(&d.ID, &d.CampaignID, &d.Subject, &d.Address, &d.Status, &d.Detail, &d.Exclusion, &d.QueueState,
-		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt)
+		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt, &d.BatchNumber)
 	return d, err
 }
 
 func (s Store) DeliveryReport(ctx context.Context, owner, id int64, errorsOnly bool) ([]Delivery, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT d.id, c.id, c.subject, d.address, d.status, d.detail, d.exclusion_reason, c.queue_state,
-			d.blind_copy, d.attempts, d.ready_at, d.updated_at
+		SELECT `+deliveryColumns+`
 		FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id
 		WHERE c.owner_id = $1 AND c.id = $2
 			AND (NOT $3 OR d.status IN ('failed', 'bounced', 'unknown', 'excluded'))

@@ -479,19 +479,26 @@ tbody tr:hover { background: var(--surface-soft); }
 .picker { display: flex; align-items: center; gap: .45rem; }
 .picker select { min-width: 0; flex: 1; }
 .picker-nav { margin-block: .4rem; }
-.selected-groups label {
-  display: inline-grid;
+.selected-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .65rem;
+  max-width: 100%;
+  padding: .3rem .5rem;
+  border-radius: var(--control-radius);
+  background: var(--accent-soft);
+}
+.selected-group label {
+  display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: .4rem;
-  max-width: 100%;
   min-width: 0;
-  padding: .28rem .5rem;
-  border-radius: var(--control-radius);
-  background: var(--accent-soft);
   overflow-wrap: anywhere;
 }
-.selected-groups input { margin: .2em 0 0; }
+.selected-group input { margin: .2em 0 0; }
+.selected-group select { width: auto; max-width: 100%; }
 .selected-groups:not(:empty) { margin-block: .55rem; }
 .media-grid, .media-dialog [data-picker-items] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 1rem; }
 .media-grid { margin: 0; padding: var(--panel-padding); list-style: none; }

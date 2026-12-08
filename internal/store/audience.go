@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -57,21 +59,33 @@ func resolveAudience(ctx context.Context, reader audienceReader, owner int64, in
 	for _, address := range input.To {
 		recipients[address] = false
 	}
-	if len(input.Groups) > 0 {
-		rows, err := reader.Query(ctx, "SELECT addresses FROM mailing_groups WHERE owner_id = $1 AND id = ANY($2)", owner, input.Groups)
+	groupModes := make(map[int64]bool, len(input.Groups)+len(input.BccGroups))
+	for _, id := range input.Groups {
+		groupModes[id] = false
+	}
+	for _, id := range input.BccGroups {
+		groupModes[id] = true
+	}
+	if len(groupModes) > 0 {
+		ids := slices.Collect(maps.Keys(groupModes))
+		rows, err := reader.Query(ctx, "SELECT id, addresses FROM mailing_groups WHERE owner_id = $1 AND id = ANY($2)", owner, ids)
 		if err != nil {
 			return nil, err
 		}
-		groups, err := pgx.CollectRows(rows, pgx.RowTo[[]string])
+		type groupRecipients struct {
+			ID        int64
+			Addresses []string
+		}
+		groups, err := pgx.CollectRows(rows, pgx.RowToStructByPos[groupRecipients])
 		if err != nil {
 			return nil, err
 		}
-		if len(groups) != len(input.Groups) {
+		if len(groups) != len(groupModes) {
 			return nil, ErrMissingGroup
 		}
 		for _, group := range groups {
-			for _, address := range group {
-				recipients[address] = false
+			for _, address := range group.Addresses {
+				recipients[address] = recipients[address] || groupModes[group.ID]
 			}
 			if len(recipients) > 10000 {
 				return nil, ErrInvalidRecipients

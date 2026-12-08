@@ -53,8 +53,16 @@ function paginatePicker(container, render, feedback) {
 }
 
 document.addEventListener("submit", (event) => {
-  const message = event.submitter?.dataset.confirm;
-  if (message && !window.confirm(message)) event.preventDefault();
+  const button = event.submitter;
+  const message = button?.dataset.confirm;
+  if (!message) return;
+  if (!window.confirm(message)) {
+    event.preventDefault();
+    return;
+  }
+  if (button.dataset.confirmation) {
+    button.value = button.dataset.confirmation;
+  }
 });
 
 const manager = document.querySelector("#image-manager");
@@ -225,7 +233,11 @@ if (form) {
     const request = new AbortController();
     audienceRequest = request;
     const data = new URLSearchParams({ to: form.elements.to.value, bcc: form.elements.bcc.value });
-    form.querySelectorAll('input[name="groups"]:checked').forEach((group) => data.append("groups", group.value));
+    for (const group of form.querySelectorAll('input[name="groups"]:checked')) {
+      const role = "group_role_" + group.value;
+      data.append("groups", group.value);
+      data.set(role, form.elements[role].value);
+    }
     audienceResult.hidden = false;
     audienceResult.classList.remove("is-error");
     audienceResult.textContent = "Проверяем получателей…";
@@ -240,8 +252,9 @@ if (form) {
       const totals = await response.json();
       if (request.signal.aborted) return;
       const excluded = totals.Total - totals.Eligible;
+      const batches = totals.Batches > 1 ? " · партий: " + totals.Batches + " (до " + totals.BatchSize + " писем)" : "";
       const duration = totals.Duration ? " · отправка без учёта очереди: " + totals.Duration : "";
-      audienceResult.textContent = "К отправке: " + totals.Eligible + " из " + totals.Total + duration
+      audienceResult.textContent = "К отправке: " + totals.Eligible + " из " + totals.Total + batches + duration
         + ". Исключено: " + excluded + " (отписки — " + totals.Unsubscribed + ", жалобы — " + totals.Complaints
         + ", постоянные ошибки — " + totals.HardBounces + ").";
     } catch (error) {
@@ -336,13 +349,20 @@ if (form) {
       const name = document.createElement("span");
       name.textContent = choice.dataset.groupName;
       label.append(input, name);
-      selected.append(label);
+      const role = document.createElement("select");
+      role.name = "group_role_" + input.value;
+      role.setAttribute("aria-label", "Поле доставки для группы «" + choice.dataset.groupName + "»");
+      role.append(new Option("Кому", "to"), new Option("Скрытая копия", "bcc"));
+      const item = document.createElement("div");
+      item.className = "selected-group";
+      item.append(label, role);
+      selected.append(item);
       updateChoices();
       scheduleAudience();
     });
     selected.addEventListener("change", (event) => {
-      if (!event.target.checked) {
-        event.target.closest("label").remove();
+      if (event.target.name === "groups" && !event.target.checked) {
+        event.target.closest(".selected-group").remove();
         updateChoices();
       }
     });
@@ -421,7 +441,7 @@ if (form) {
   gateway?.addEventListener("change", applyGateway);
   form.addEventListener("change", (event) => {
     if (["format", "newsletter", "templated"].includes(event.target.name)) schedulePreview();
-    if (event.target.name === "groups") scheduleAudience();
+    if (event.target.name === "groups" || event.target.name?.startsWith("group_role_")) scheduleAudience();
     if (event.target.name === "schedule") send.textContent = event.target.value ? "Запланировать" : "Поставить в очередь";
   });
   form.addEventListener("submit", (event) => {
