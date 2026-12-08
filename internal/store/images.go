@@ -1,0 +1,97 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+var ErrImageInUse = errors.New("изображение используется в письме, черновике или шаблоне")
+
+type Image struct {
+	ID        uuid.UUID
+	LibraryID int64
+	Name      string
+	MediaType string
+	Bytes     []byte
+	Size      int
+	CreatedAt time.Time
+	InUse     bool
+}
+
+func (s Store) SaveImage(ctx context.Context, owner int64, image Image) error {
+	_, err := s.DB.Exec(ctx, "INSERT INTO images (id, owner_id, name, media_type, bytes) VALUES ($1, $2, $3, $4, $5)",
+		image.ID, owner, image.Name, image.MediaType, image.Bytes)
+	return err
+}
+
+func (s Store) Images(ctx context.Context, owner int64, page IDPage) ([]Image, error) {
+	cursor, boundary, order := page.Descending()
+	rows, err := s.DB.Query(ctx, `
+		SELECT i.id, i.library_id, coalesce(nullif(i.name, ''), 'Изображение'), i.media_type,
+			octet_length(i.bytes), i.created_at,
+			EXISTS (SELECT 1 FROM campaign_images WHERE image_id = i.id)
+			OR EXISTS (SELECT 1 FROM saved_message_images WHERE image_id = i.id)
+		FROM images i WHERE owner_id = $1 AND library_id`+boundary+`$2 ORDER BY library_id`+order+`LIMIT $3`,
+		owner, cursor, PageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Image, error) {
+		var image Image
+		err := row.Scan(&image.ID, &image.LibraryID, &image.Name, &image.MediaType, &image.Size, &image.CreatedAt, &image.InUse)
+		return image, err
+	})
+}
+
+func (s Store) OwnsImage(ctx context.Context, owner int64, id uuid.UUID) (bool, error) {
+	var exists bool
+	err := s.DB.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM images WHERE id = $1 AND owner_id = $2)", id, owner).Scan(&exists)
+	return exists, err
+}
+
+func (s Store) Image(ctx context.Context, owner int64, id uuid.UUID) (Image, error) {
+	image := Image{ID: id}
+	err := s.DB.QueryRow(ctx, "SELECT media_type, bytes, created_at FROM images WHERE id = $1 AND owner_id = $2", id, owner).
+		Scan(&image.MediaType, &image.Bytes, &image.CreatedAt)
+	return image, err
+}
+
+func (s Store) CampaignImages(ctx context.Context, campaign int64) ([]Image, error) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT i.id, i.media_type, i.bytes FROM images i
+		JOIN campaign_images ci ON ci.image_id = i.id WHERE ci.campaign_id = $1 ORDER BY i.id`, campaign)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Image, error) {
+		var image Image
+		err := row.Scan(&image.ID, &image.MediaType, &image.Bytes)
+		return image, err
+	})
+}
+
+func (s Store) DeleteImage(ctx context.Context, owner int64, id uuid.UUID) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// A new draft or campaign must lock the same image before it can reference it.
+	if err := tx.QueryRow(ctx, "SELECT id FROM images WHERE id = $1 AND owner_id = $2 FOR UPDATE", id, owner).Scan(&id); err != nil {
+		return err
+	}
+	result, err := tx.Exec(ctx, `
+		DELETE FROM images WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM campaign_images WHERE image_id = $1)
+			AND NOT EXISTS (SELECT 1 FROM saved_message_images WHERE image_id = $1)`, id)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrImageInUse
+	}
+	return tx.Commit(ctx)
+}

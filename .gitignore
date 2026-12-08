@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+/mailer
+.DS_Store
+.idea/
+output/playwright/

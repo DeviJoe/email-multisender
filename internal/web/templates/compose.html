@@ -1,0 +1,177 @@
+{{define "compose"}}
+<div class="composer-routing">
+  <label for="gateway">Шлюз отправки</label>
+  <select id="gateway" name="gateway" form="composer">
+    {{range .Gateways}}<option value="{{.ID}}" data-addresses="{{.Addresses}}" {{if eq .ID $.Draft.Gateway}}selected{{end}}>{{gatewayName .ID}}</option>{{end}}
+  </select>
+  <p class="hint" id="gateway-status" role="status" hidden>Для этого шлюза ещё не настроен разрешённый адрес отправителя.</p>
+</div>
+<div class="composer-grid">
+  <form class="card composer" id="composer" action="/campaigns" method="post">
+    <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+    <input type="hidden" name="request_id" value="{{.Draft.RequestID}}">
+    <input type="hidden" name="test_request_id" value="{{.Draft.TestRequestID}}">
+    <input type="hidden" name="draft_id" value="{{.Draft.DraftID}}">
+    <input type="hidden" name="template_id" value="{{.Draft.TemplateID}}">
+    <input type="hidden" name="history_id" value="{{.Draft.HistoryID}}">
+    <div class="card-heading compose-heading"><h2>Параметры письма</h2></div>
+    <div class="form-section">
+      {{if .Draft.HistoryID}}<p class="hint">Отредактируйте письмо и адресатов. При отправке будет создана новая рассылка.</p>{{end}}
+      <div class="sender-choice">
+        <label for="{{if or .SenderPicker.Items .SelectedSender.ID}}sender-profile{{else}}sender{{end}}">От кого</label>
+        <a class="small-link" href="/senders">Настроить отправителей</a>
+      </div>
+      {{if or .SenderPicker.Items .SelectedSender.ID}}
+      <div class="picker" id="sender-picker">
+        <select id="sender-profile" name="sender_profile">
+          <option value="">Указать вручную</option>
+          {{if .SelectedSender.ID}}{{with .SelectedSender}}
+          <option value="{{.ID}}" data-name="{{.Name}}" data-address="{{.Address}}" selected>{{.Name}} · {{.Address}}</option>
+          {{end}}{{end}}
+          {{range .SenderPicker.Items}}{{if ne .ID $.SelectedSender.ID}}
+          <option value="{{.ID}}" data-name="{{.Name}}" data-address="{{.Address}}">{{.Name}} · {{.Address}}</option>
+          {{end}}{{end}}
+        </select>
+        <div class="picker-nav">
+          <button type="button" class="button secondary compact" aria-label="Предыдущая страница отправителей" data-picker-prev hidden>←</button>
+          <button type="button" class="button secondary compact" aria-label="Следующая страница отправителей" data-picker-next data-url="{{.SenderPicker.Next}}" {{if not .SenderPicker.Next}}hidden{{end}}>→</button>
+        </div>
+      </div>
+      {{end}}
+      <div class="sender-field">
+        <input id="sender" name="sender_name" aria-label="Имя отправителя" value="{{.Draft.SenderName}}" maxlength="100" placeholder="Имя отправителя">
+        {{if or (gt (len .Gateways) 1) (gt (len .SenderAddresses) 1)}}
+        <select name="sender_address" aria-label="Адрес отправителя" required>
+          {{range .SenderAddresses}}<option value="{{.}}" {{if eq . $.Draft.SenderAddress}}selected{{end}}>{{.}}</option>{{end}}
+        </select>
+        {{else}}
+        <input type="hidden" name="sender_address" value="{{.Draft.SenderAddress}}">
+        <span class="sender-address" title="{{.Draft.SenderAddress}}">{{.Draft.SenderAddress}}</span>
+        {{end}}
+      </div>
+      <label for="to">Кому</label>
+      <textarea id="to" name="to" rows="2" placeholder="name@example.com">{{.Draft.To}}</textarea>
+      <p class="hint">Разделяйте адреса пробелами, запятыми или переносами строк.</p>
+      <details class="bcc" {{if .Draft.Bcc}}open{{end}}>
+        <summary>Скрытая копия</summary>
+        <label class="sr-only" for="bcc">Адреса скрытой копии</label>
+        <textarea id="bcc" name="bcc" rows="2" placeholder="name@example.com">{{.Draft.Bcc}}</textarea>
+      </details>
+      {{if or .GroupPicker.Items .SelectedGroups}}
+      <details class="group-picker" id="group-picker" {{if .SelectedGroups}}open{{end}}>
+        <summary>Добавить группы</summary>
+        <div id="selected-groups" class="selected-groups">
+          {{range .SelectedGroups}}<label><input type="checkbox" name="groups" value="{{.ID}}" checked><span>{{.Name}}</span></label>{{end}}
+        </div>
+        <div class="checkbox-list" data-picker-items>
+          {{range .GroupPicker.Items}}
+          <button class="button secondary compact" type="button" data-group-id="{{.ID}}" data-group-name="{{.Name}}">{{.Name}} · {{.Count}}</button>
+          {{end}}
+        </div>
+        <div class="picker-nav">
+          <button type="button" class="button secondary compact" data-picker-prev hidden>← Предыдущая</button>
+          <button type="button" class="button secondary compact" data-picker-next data-url="{{.GroupPicker.Next}}" {{if not .GroupPicker.Next}}hidden{{end}}>Следующая →</button>
+        </div>
+      </details>
+      {{end}}
+      <div class="audience-tools">
+        <button class="button quiet compact" id="check-audience" type="button">Проверить получателей</button>
+        {{if not (or .GroupPicker.Items .SelectedGroups)}}<a class="small-link" href="/groups">Создать группу</a>{{end}}
+        <p id="audience-result" class="hint" role="status" hidden></p>
+      </div>
+      <label for="subject">Тема письма</label>
+      <input id="subject" name="subject" value="{{.Draft.Subject}}" required maxlength="2048" placeholder="Введите тему">
+    </div>
+
+    <div class="form-section message-section">
+      <div class="editor-heading">
+        <h2><label for="body">Текст письма</label></h2>
+        <fieldset class="segmented">
+          <legend class="sr-only">Формат письма</legend>
+          <label><input type="radio" name="format" value="markdown" {{if ne .Draft.Format "html"}}checked{{end}}><span>Markdown</span></label>
+          <label><input type="radio" name="format" value="html" {{if eq .Draft.Format "html"}}checked{{end}}><span>HTML</span></label>
+        </fieldset>
+      </div>
+      <div class="editor">
+        <div class="toolbar">
+          <button type="button" class="tool-button" id="choose-image">Загрузить изображение</button>
+          <button type="button" class="tool-button" id="choose-library">Из библиотеки</button>
+          <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif" hidden>
+          <details class="emoji-picker">
+            <summary class="tool-button">Эмодзи</summary>
+            <div class="emoji-grid">
+              <button type="button" aria-label="Улыбка">😊</button><button type="button" aria-label="Привет">👋</button>
+              <button type="button" aria-label="Праздник">🎉</button><button type="button" aria-label="Огонь">🔥</button>
+              <button type="button" aria-label="Сердце">❤️</button><button type="button" aria-label="Звезда">⭐</button>
+              <button type="button" aria-label="Молния">⚡</button><button type="button" aria-label="Ракета">🚀</button>
+              <button type="button" aria-label="Письмо">✉️</button><button type="button" aria-label="Галочка">✅</button>
+            </div>
+          </details>
+        </div>
+        <textarea id="body" name="body" rows="11" spellcheck="false" placeholder="Напишите текст письма…">{{.Draft.Body}}</textarea>
+      </div>
+      <p id="editor-feedback" class="hint" aria-live="polite">Можно вставить изображение из буфера обмена.</p>
+      <div id="editor-images" class="editor-images" aria-label="Изображения в письме" hidden></div>
+    </div>
+
+    <div class="form-section message-section">
+      <details {{if .Draft.Templated}}open{{end}}>
+        <summary>Переменные и логика шаблона</summary>
+        <label class="inline-check"><input name="templated" type="checkbox" {{if .Draft.Templated}}checked{{end}}> Подставлять переменные в тему и письмо</label>
+        <label for="variables">Значения переменных (JSON)</label>
+        <textarea id="variables" name="variables" rows="6" spellcheck="false" placeholder='{"Name":"Анна","Count":2,"Show":true,"Links":{"Site":"https://example.org"},"Items":["Первый","Второй"]}'>{{.Draft.Variables}}</textarea>
+        <p class="hint">Поддерживаются строки, числа, логические значения, списки и словари.</p>
+        <p class="hint">Имя <code>{{"{{.Name}}"}}</code>, словарь <code>{{"{{.Links.Site}}"}}</code>, условие <code>{{"{{if .Show}}текст{{end}}"}}</code>, список <code>{{"{{range .Items}}{{.}} {{end}}"}}</code>.</p>
+      </details>
+    </div>
+
+    <div class="form-section message-section">
+      <h2>Параметры отправки</h2>
+      <label for="schedule">Запланировать на</label>
+      <input id="schedule" name="schedule" type="datetime-local" value="{{.Draft.Schedule}}" aria-describedby="schedule-zone">
+      <p class="hint" id="schedule-zone">Часовой пояс {{.Zone}}. Пустое поле ставит письмо в очередь сразу.</p>
+      <label class="inline-check"><input name="newsletter" type="checkbox" {{if .Draft.Newsletter}}checked{{end}}> Добавить ссылку отписки</label>
+    </div>
+
+    <div class="card-footer composer-actions">
+      <button class="button primary" id="send" type="submit">{{if .Draft.Schedule}}Запланировать{{else}}Поставить в очередь{{end}}</button>
+      <button class="button secondary compact" type="submit" formnovalidate name="intent" value="save_draft">Сохранить черновик</button>
+      <button class="button secondary compact" type="submit" formnovalidate name="intent" value="save_template">Сохранить шаблон</button>
+    </div>
+    <details class="test-message" {{if .Draft.TestAddress}}open{{end}}>
+      <summary>Тестовое письмо</summary>
+      <div class="test-message-actions">
+        <input name="test_address" aria-label="Адрес для тестового письма" type="email" placeholder="name@example.com" value="{{.Draft.TestAddress}}">
+        <button class="button secondary compact" type="submit" formnovalidate name="intent" value="test">Отправить тест</button>
+      </div>
+    </details>
+  </form>
+
+  <section class="card preview-card" aria-labelledby="preview-title">
+    <div class="card-heading">
+      <h2 id="preview-title">Предпросмотр</h2>
+      <button type="button" class="button secondary compact" id="refresh-preview">Обновить</button>
+    </div>
+    <div class="preview-meta">
+      <p id="preview-subject">Без темы</p>
+      <small id="preview-from">{{.Draft.SenderAddress}}</small>
+    </div>
+    <div class="preview-placeholder" id="preview-empty">
+      <span class="preview-icon" aria-hidden="true">✉</span>
+      <p>Здесь появится письмо</p>
+    </div>
+    <iframe id="preview-frame" title="Предпросмотр письма" sandbox="allow-same-origin" hidden></iframe>
+    <p id="preview-feedback" class="hint preview-feedback" role="status" hidden></p>
+  </section>
+</div>
+<dialog id="image-library" class="card media-dialog" aria-labelledby="image-library-title">
+  <div class="card-heading"><h2 id="image-library-title">Изображения</h2><button class="button secondary compact" id="close-library" type="button">Закрыть</button></div>
+  <div class="form-section" data-picker-items></div>
+  <p class="hint" data-picker-error hidden role="alert"></p>
+  <div class="card-footer picker-nav">
+    <a href="/images" target="_blank" rel="noopener">Управление файлами</a>
+    <button class="button secondary compact" type="button" data-picker-prev hidden>← Предыдущая</button>
+    <button class="button secondary compact" type="button" data-picker-next hidden>Следующая →</button>
+  </div>
+</dialog>
+{{end}}

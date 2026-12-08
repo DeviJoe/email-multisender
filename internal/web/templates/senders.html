@@ -1,0 +1,54 @@
+{{define "senders"}}
+<div class="split-grid">
+  <section class="card">
+    <div class="card-heading"><h2>Сохранённые отправители</h2></div>
+    {{if .SenderProfiles}}
+    <ul class="group-list sender-list">
+      {{range .SenderProfiles}}<li>
+        <a href="/senders/{{.ID}}" {{if eq .ID $.SenderProfile.ID}}aria-current="page"{{end}}>
+          <span>
+            <strong>{{.Name}}</strong><small class="row-hint">{{.Address}}</small>
+          </span>
+          {{if not (senderAllowed .Address)}}<small class="badge state-unknown">Адрес отключён</small>{{end}}
+          <span aria-hidden="true">→</span>
+        </a>
+      </li>{{end}}
+    </ul>
+    {{else}}
+    <p class="empty-state">Здесь появятся отправители, которых можно выбрать при создании письма.</p>
+    {{end}}
+    {{template "pagination" .}}
+</section>
+  <div class="card">
+    <form action="/senders{{if .SenderProfile.ID}}/{{.SenderProfile.ID}}{{end}}" method="post">
+      <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+      <div class="form-section">
+        <div class="editor-heading">
+          <h2>{{if .SenderProfile.ID}}Редактирование отправителя{{else}}Новый отправитель{{end}}</h2>
+          {{if .SenderProfile.ID}}<a class="small-link" href="/senders">Добавить отправителя</a>{{end}}
+        </div>
+        <label for="profile-name">Имя отправителя</label>
+        <input id="profile-name" name="name" value="{{.SenderProfile.Name}}" required maxlength="100" placeholder="Например, команда VRN CTF">
+        <label for="profile-address">Почтовый адрес</label>
+        <select id="profile-address" name="address" required>
+          {{if and .SenderProfile.Address (not (senderAllowed .SenderProfile.Address))}}
+          <option value="" selected disabled>Выберите доступный адрес</option>
+          {{end}}
+          {{range .SenderAddresses}}<option value="{{.}}" {{if eq . $.SenderProfile.Address}}selected{{end}}>{{.}}</option>{{end}}
+        </select>
+      </div>
+      <div class="card-footer">
+        {{if .SenderProfile.ID}}
+        <button form="delete-sender" class="button secondary" type="submit">Удалить отправителя</button>
+        {{end}}
+        <button class="button primary" type="submit">Сохранить</button>
+      </div>
+    </form>
+    {{if .SenderProfile.ID}}
+    <form id="delete-sender" action="/senders/{{.SenderProfile.ID}}/delete" method="post">
+      <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+    </form>
+    {{end}}
+  </div>
+</div>
+{{end}}

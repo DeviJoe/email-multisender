@@ -1,0 +1,36 @@
+{{define "history"}}
+<section class="card">
+  <div class="card-heading">
+    <nav class="tabs" aria-label="История и архив">
+      <a href="/campaigns" {{if not .Archived}}aria-current="page"{{end}}>История</a>
+      <a href="/campaigns?archive=1" {{if .Archived}}aria-current="page"{{end}}>Архив</a>
+    </nav>
+    <a href="/" class="button primary compact">Новая рассылка</a>
+  </div>
+  {{if .Campaigns}}
+  <div class="table-wrap" role="region" aria-label="Таблица рассылок" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Тема</th><th scope="col">Поставлено в очередь</th><th scope="col">Адресов</th><th scope="col">Принято Postbox</th><th scope="col">Доставлено</th><th scope="col">Не отправлено / не доставлено</th></tr></thead>
+      <tbody>{{range .Campaigns}}<tr>
+        <th scope="row"><a href="/campaigns/{{.ID}}">{{.Subject}}</a>{{if .TestMessage}} <span class="badge">Тестовое письмо</span>{{end}}{{if eq .Mode "test"}} <span class="badge test">Тест</span>{{end}}</th>
+        <td class="nowrap">{{when .CreatedAt}}</td><td>{{.Total}}</td><td>{{if eq .Mode "test"}}—{{else}}{{.Sent}}{{end}}</td>
+        <td>{{.Delivered}}</td><td>{{.Failed}} / {{.Bounced}}</td>
+      </tr>{{end}}</tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty-state">{{if .Archived}}В архиве пока нет рассылок.{{else}}Здесь появятся рассылки, поставленные в очередь.{{end}}</p>
+  {{end}}
+  {{template "pagination" .}}
+</section>
+{{end}}
+
+{{define "pagination"}}
+{{if or .First .Previous .Next}}
+<nav class="card-footer pager" aria-label="Страницы">
+  {{if .First}}<a class="button secondary compact" href="{{.First}}">Первая</a>{{end}}
+  {{if .Previous}}<a class="button secondary compact" href="{{.Previous}}" rel="prev">← Предыдущая</a>{{end}}
+  {{if .Next}}<a class="button secondary compact" href="{{.Next}}" rel="next">Следующая →</a>{{end}}
+</nav>
+{{end}}
+{{end}}

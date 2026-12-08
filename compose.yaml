@@ -1,0 +1,126 @@
+x-mailer: &mailer
+  image: vrn-mailer:local
+  build: .
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-database: &database
+  DATABASE_URL: postgres://mailer@postgres:5432/mailer?sslmode=disable
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mailer
+      POSTGRES_USER: mailer
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mailer", "-d", "mailer"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    <<: *mailer
+    command: ["serve"]
+    environment:
+      <<: *database
+      REDIS_URL: redis://redis:6379/0
+      BATCH_SIZE: ${BATCH_SIZE:-20}
+      SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
+      BATCH_PAUSE: ${BATCH_PAUSE:-15s}
+      SENDER_ADDRESS: ${SENDER_ADDRESS:-mail@vrnctf.ru}
+      SENDER_ADDRESSES: ${SENDER_ADDRESSES:-}
+      MAIL_MODE: ${MAIL_MODE:-test}
+      YDS_STREAM: ${YDS_STREAM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_SENDER_ADDRESSES: ${SMTP_SENDER_ADDRESSES:-}
+      SMTP_YDS_STREAM: ${SMTP_YDS_STREAM:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TIME_ZONE: ${TIME_ZONE:-Europe/Moscow}
+    networks: [proxy, data]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "mailer", "health"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  worker:
+    <<: *mailer
+    command: ["worker"]
+    stop_grace_period: 35s
+    environment:
+      <<: *database
+      MAIL_MODE: ${MAIL_MODE:-test}
+      BATCH_SIZE: ${BATCH_SIZE:-20}
+      SEND_INTERVAL: ${SEND_INTERVAL:-1100ms}
+      BATCH_PAUSE: ${BATCH_PAUSE:-15s}
+      YC_ACCESS_KEY_ID: ${YC_ACCESS_KEY_ID:-}
+      YC_SECRET_ACCESS_KEY: ${YC_SECRET_ACCESS_KEY:-}
+      POSTBOX_CONFIGURATION: ${POSTBOX_CONFIGURATION:-}
+      YDS_STREAM: ${YDS_STREAM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_SENDER_ADDRESSES: ${SMTP_SENDER_ADDRESSES:-}
+      SMTP_YDS_STREAM: ${SMTP_YDS_STREAM:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_POSTBOX_CONFIGURATION: ${SMTP_POSTBOX_CONFIGURATION:-}
+      SMTP_YDS_ACCESS_KEY_ID: ${SMTP_YDS_ACCESS_KEY_ID:-}
+      SMTP_YDS_SECRET_ACCESS_KEY: ${SMTP_YDS_SECRET_ACCESS_KEY:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    networks: [data, cloud]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/images.nginx.conf:/etc/nginx/mailer-images.conf:ro
+    networks: [proxy]
+    depends_on:
+      web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  data:
+    internal: true
+  proxy:
+  cloud:
+
+volumes:
+  postgres-data:
+  redis-data:

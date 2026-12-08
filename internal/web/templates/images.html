@@ -1,0 +1,32 @@
+{{define "images"}}
+<section class="card" id="image-manager" data-csrf="{{.User.CSRF}}">
+  <div class="card-heading">
+    <h2>Загруженные файлы</h2>
+    <label class="button secondary compact" for="manager-file">Загрузить изображение</label>
+    <input type="file" id="manager-file" accept="image/png,image/jpeg,image/gif" class="sr-only">
+    <p class="hint" id="manager-feedback" role="status" hidden></p>
+  </div>
+  {{if .Images}}
+  <ul class="media-grid">
+    {{range .Images}}
+    <li>
+      <a href="/images/{{.ID}}" target="_blank" rel="noopener">
+        <img src="/images/{{.ID}}" alt="" loading="lazy">
+        <strong class="media-name" title="{{.Name}}">{{.Name}}</strong>
+      </a>
+      <small>{{.Size}} Б · {{when .CreatedAt}}</small>
+      {{if .InUse}}<small>Используется в письме</small>{{else}}
+      <form method="post" action="/images/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+        <button class="button secondary compact danger" type="submit" data-confirm="Удалить изображение из библиотеки?">Удалить</button>
+      </form>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty-state">Здесь появятся загруженные изображения.</p>
+  {{end}}
+  {{template "pagination" .}}
+</section>
+{{end}}

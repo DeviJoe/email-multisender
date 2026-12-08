@@ -1,0 +1,106 @@
+{{define "deliveries"}}
+{{if eq .Page "campaign"}}
+  {{if or .Campaign.TestMessage (.Campaign.ScheduledAt.After .Campaign.CreatedAt) (ne .Campaign.QueueState "active")}}
+  <div class="campaign-flags">
+    {{if .Campaign.TestMessage}}<span class="badge test">Тестовое письмо</span>{{end}}
+    {{if .Campaign.ScheduledAt.After .Campaign.CreatedAt}}<span class="badge">Запланировано на {{when .Campaign.ScheduledAt}}</span>{{end}}
+    {{if eq .Campaign.QueueState "paused"}}<span class="badge state-unknown">Приостановлено</span>{{end}}
+    {{if eq .Campaign.QueueState "cancelled"}}<span class="badge">Очередь отменена</span>{{end}}
+  </div>
+  {{end}}
+  <div class="campaign-actions campaign-toolbar">
+    <a class="button secondary compact" href="/campaigns/{{.Campaign.ID}}/edit">Открыть в редакторе</a>
+    {{if not .Campaign.Pending}}
+    <form class="campaign-actions" method="post" action="/campaigns/{{.Campaign.ID}}/history">
+      <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+      {{if .Campaign.Archived}}
+      <input type="hidden" name="archive" value="1">
+      <button class="button secondary compact" name="action" value="restore">Вернуть в историю</button>
+      {{else}}
+      <button class="button secondary compact" name="action" value="archive">В архив</button>
+      {{end}}
+      <button class="button secondary compact danger" name="action" value="delete" data-confirm="Удалить письмо и отчёт о доставке?">Удалить</button>
+    </form>
+    {{end}}
+    {{if and .Campaign.Waiting (ne .Campaign.QueueState "cancelled")}}
+    <form class="campaign-actions" method="post" action="/campaigns/{{.Campaign.ID}}/queue-state">
+      <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+      {{if eq .Campaign.QueueState "paused"}}
+      <button class="button secondary compact" name="state" value="active">Возобновить</button>
+      {{else}}
+      <button class="button secondary compact" name="state" value="paused">Приостановить</button>
+      {{end}}
+      <button class="button secondary compact" name="state" value="cancelled">Отменить оставшиеся</button>
+    </form>
+    {{end}}
+  </div>
+  <div class="campaign-summary">
+    <div><small>Получателей</small><strong>{{.Campaign.Total}}</strong></div>
+    <div><small>{{if eq .Campaign.Mode "test"}}Обработано в тесте{{else}}Принято Postbox{{end}}</small><strong>{{.Campaign.Sent}}</strong></div>
+    <div><small>Доставлено</small><strong>{{.Campaign.Delivered}}</strong></div>
+    <div><small>Не доставлено</small><strong>{{.Campaign.Bounced}}</strong></div>
+    <div><small>Не отправлено</small><strong>{{.Campaign.Failed}}</strong></div>
+    <div><small>В очереди</small><strong>{{.Campaign.Pending}}</strong></div>
+    <div><small>Доставка задержана</small><strong>{{.Campaign.Delayed}}</strong></div>
+    <div><small>Не подтверждено</small><strong>{{.Campaign.Unknown}}</strong></div>
+    {{if .Campaign.Cancelled}}<div><small>Отменено</small><strong>{{.Campaign.Cancelled}}</strong></div>{{end}}
+  </div>
+  {{if .Campaign.Excluded}}<p class="notice">Исключено {{.Campaign.Excluded}} · отписки {{.Campaign.Unsubscribed}} · жалобы {{.Campaign.Complaints}} · постоянные ошибки {{.Campaign.HardBounces}}</p>{{end}}
+  {{if eq .Campaign.Mode "test"}}<p class="notice">В тестовом режиме письма обрабатываются локально.</p>
+  {{else if not .TrackingEnabled}}<p class="notice">Для обновления статусов доставки подключите Yandex Data Streams.</p>{{end}}
+  <details class="card history-preview">
+    <summary>Посмотреть отправленное письмо</summary>
+    <iframe title="Текст отправленного письма" src="/campaigns/{{.Campaign.ID}}/preview" loading="lazy" sandbox="allow-same-origin"></iframe>
+  </details>
+{{end}}
+<section class="card">
+  <div class="card-heading">
+    <h2>{{if eq .Page "queue"}}Письма в очереди{{else}}Получатели{{end}}</h2>
+    <div class="campaign-actions">
+    {{if eq .Page "campaign"}}
+    <a class="button secondary compact" href="/campaigns/{{.Campaign.ID}}/report.csv">Все результаты CSV</a>
+    <a class="button secondary compact" href="/campaigns/{{.Campaign.ID}}/report.csv?errors=1">Ошибки CSV</a>
+    {{end}}
+    <a class="button secondary compact" href="{{if eq .Page "queue"}}/queue{{else}}/campaigns/{{.Campaign.ID}}{{end}}?status={{.Status}}&amp;address={{.Search}}">Обновить</a>
+    </div>
+  </div>
+  <form class="filters" method="get" action="{{if eq .Page "queue"}}/queue{{else}}/campaigns/{{.Campaign.ID}}{{end}}">
+    <label class="sr-only" for="filter-address">Поиск по адресу</label>
+    <input id="filter-address" name="address" value="{{.Search}}" placeholder="Поиск по адресу" maxlength="254">
+    <label class="sr-only" for="status">Статус</label>
+    <select id="status" name="status">
+      <option value="">Все статусы</option>
+      <option value="queued" {{if eq .Status "queued"}}selected{{end}}>В очереди</option>
+      <option value="sending" {{if eq .Status "sending"}}selected{{end}}>Отправляется</option>
+      <option value="retry" {{if eq .Status "retry"}}selected{{end}}>Повтор запланирован</option>
+      {{if eq .Page "campaign"}}
+      <option value="accepted" {{if eq .Status "accepted"}}selected{{end}}>{{if eq .Campaign.Mode "test"}}Обработано в тесте{{else}}Принято Postbox{{end}}</option>
+      <option value="delivered" {{if eq .Status "delivered"}}selected{{end}}>Доставлено</option>
+      <option value="delayed" {{if eq .Status "delayed"}}selected{{end}}>Доставка задержана</option>
+      <option value="bounced" {{if eq .Status "bounced"}}selected{{end}}>Не доставлено</option>
+      <option value="failed" {{if eq .Status "failed"}}selected{{end}}>Не отправлено</option>
+      <option value="unknown" {{if eq .Status "unknown"}}selected{{end}}>Не подтверждено</option>
+      <option value="excluded" {{if eq .Status "excluded"}}selected{{end}}>Исключено</option>
+      <option value="cancelled" {{if eq .Status "cancelled"}}selected{{end}}>Отменено</option>
+      {{end}}
+    </select>
+    <button class="button secondary compact" type="submit">Найти</button>
+  </form>
+  {{if .Deliveries}}
+  <div class="table-wrap" role="region" aria-label="Таблица получателей" tabindex="0">
+    <table>
+      <thead><tr>{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
+      <tbody>{{range .Deliveries}}<tr>
+        {{if eq $.Page "queue"}}<td><a href="/campaigns/{{.CampaignID}}">{{.Subject}}</a></td>{{end}}
+        <th scope="row">{{.Address}}{{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}</th>
+        <td><span class="badge state-{{.Status}}">{{if and (eq $.Campaign.Mode "test") (eq .Status "accepted")}}Обработано в тесте{{else}}{{deliveryStatus .Status .QueueState}}{{end}}</span>{{if .Exclusion}}<small class="row-hint">{{exclusion .Exclusion}}</small>{{else if .Detail}}<small class="row-hint">{{.Detail}}</small>{{end}}</td>
+        <td>{{.Attempts}}</td><td class="nowrap">{{if eq $.Page "queue"}}{{when .ReadyAt}}{{else}}{{when .UpdatedAt}}{{end}}</td>
+      </tr>{{end}}</tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty-state">{{if or .Status .Search}}По этим фильтрам писем нет.{{else}}Очередь пуста.{{end}}</p>
+  {{end}}
+  {{template "pagination" .}}
+</section>
+{{end}}

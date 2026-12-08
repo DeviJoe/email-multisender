@@ -1,0 +1,39 @@
+{{define "groups"}}
+<div class="split-grid">
+  <section class="card">
+    <div class="card-heading"><h2>Список групп</h2></div>
+    {{if .Groups}}
+    <ul class="group-list">
+      {{range .Groups}}<li>
+        <a href="/groups/{{.ID}}" {{if eq .ID $.Group.ID}}aria-current="page"{{end}}>
+          <span>{{.Name}}</span><small>Адресов · {{.Count}}</small><span aria-hidden="true">→</span>
+        </a>
+      </li>{{end}}
+    </ul>
+    {{else}}
+    <p class="empty-state">У вас пока нет групп.</p>
+    {{end}}
+    {{template "pagination" .}}
+</section>
+  <form class="card" action="/groups{{if .Group.ID}}/{{.Group.ID}}{{end}}" method="post">
+    <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+    <div class="form-section">
+      <div class="editor-heading">
+        <h2>{{if .Group.ID}}Редактирование группы{{else}}Новая группа{{end}}</h2>
+        {{if .Group.ID}}<a class="small-link" href="/groups">Новая группа</a>{{end}}
+      </div>
+      <label for="group-name">Название</label>
+      <input id="group-name" name="name" value="{{.Group.Name}}" required maxlength="100" placeholder="Например, участники VRN CTF">
+      <label for="group-addresses">Адреса</label>
+      <textarea id="group-addresses" name="addresses" rows="9" placeholder="name@example.com">{{.GroupAddresses}}</textarea>
+      <p class="hint">Вставьте список адресов или загрузите CSV со столбцом Email.</p>
+      <div class="csv-import">
+        <button class="button secondary compact" type="button" id="choose-contact-csv">Импорт CSV</button>
+        <input type="file" id="contact-csv" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
+        <p class="hint" id="csv-feedback" role="status" hidden></p>
+      </div>
+    </div>
+    <div class="card-footer"><button class="button primary" type="submit">{{if .Group.ID}}Сохранить группу{{else}}Создать группу{{end}}</button></div>
+  </form>
+</div>
+{{end}}

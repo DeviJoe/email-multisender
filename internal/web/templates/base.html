@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Email Multisender</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+{{if eq .Page "unsubscribe" "unsubscribe_done"}}
+  <main class="login-layout">
+    <section class="login-card">
+      <div class="login-heading">{{template "theme-switch"}}</div>
+      <h1>{{.Title}}</h1>
+      {{if eq .Page "unsubscribe"}}
+      <form method="post" class="stack">
+        <input type="hidden" name="List-Unsubscribe" value="One-Click">
+        <button class="button primary" type="submit">Отписаться от рассылки</button>
+      </form>
+      {{else}}
+      <p>Ваш адрес исключён из следующих рассылок.</p>
+      {{end}}
+    </section>
+  </main>
+{{else if eq .Page "login"}}
+  <main class="login-layout">
+    <section class="login-card">
+      <div class="login-heading">
+        <div class="brand"><span class="brand-icon" aria-hidden="true"></span><span>Email <strong>Multisender</strong></span></div>
+        {{template "theme-switch"}}
+      </div>
+      <h1>Вход в рассылки</h1>
+      {{if .Error}}<div class="notice error" role="alert">{{.Error}}</div>{{end}}
+      <form class="stack" action="/login" method="post">
+        <label>Логин<input name="username" value="{{.Login}}" autocomplete="username" maxlength="64" required autofocus></label>
+        <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
+        <button class="button primary" type="submit">Войти</button>
+      </form>
+    </section>
+  </main>
+{{else}}
+  <a class="skip" href="#main">К содержанию</a>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Email Multisender — новая рассылка"><span class="brand-icon" aria-hidden="true"></span><span>Email <strong>Multisender</strong></span></a>
+      <nav aria-label="Разделы">
+        <a href="/" {{if eq .Page "compose"}}aria-current="page"{{end}}>Новая рассылка</a>
+        <a href="/campaigns" {{if eq .Page "history" "campaign"}}aria-current="page"{{end}}>История</a>
+        <a href="/saved" {{if eq .Page "saved"}}aria-current="page"{{end}}>Черновики и шаблоны</a>
+        <a href="/groups" {{if eq .Page "groups"}}aria-current="page"{{end}}>Группы</a>
+        <a href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Изображения</a>
+        <a href="/senders" {{if eq .Page "senders"}}aria-current="page"{{end}}>Отправители</a>
+        <a href="/queue" {{if eq .Page "queue"}}aria-current="page"{{end}}>Очередь</a>
+      </nav>
+      <div class="account">
+        <span>{{.User.Username}}</span>
+        <form action="/logout" method="post">
+          <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+          <button type="submit">Выйти</button>
+        </form>
+      </div>
+    </aside>
+    <main id="main" class="main">
+      {{if eq .Page "campaign"}}<a class="back" href="/campaigns{{if .Campaign.Archived}}?archive=1{{end}}">{{if .Campaign.Archived}}← Архив рассылок{{else}}← История рассылок{{end}}</a>{{end}}
+      <header class="page-heading">
+        <div>
+          <h1>{{.Title}}</h1>
+          {{if eq .Page "campaign"}}
+          <p class="campaign-meta">
+            <span>{{if .Campaign.SenderName}}{{.Campaign.SenderName}} · {{end}}{{.Campaign.SenderAddress}}</span>
+            <span>{{gatewayName .Campaign.Gateway}}</span>
+            <time datetime="{{.Campaign.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{when .Campaign.CreatedAt}}</time>
+          </p>
+          {{end}}
+          {{if eq .Page "queue"}}<p>Письма, запланированные на отправку или повторную попытку.</p>{{end}}
+        </div>
+        <div class="page-tools">
+          {{if or (eq .Mode "test") (and (eq .Page "campaign") (eq .Campaign.Mode "test"))}}<span class="badge test">Тестовый режим</span>{{end}}
+          {{template "theme-switch"}}
+        </div>
+      </header>
+      {{if .Error}}<div class="notice error" role="alert">{{.Error}}</div>{{end}}
+      {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+      {{if .TestCampaignID}}<div class="notice" role="status">Тестовое письмо поставлено в очередь. <a href="/campaigns/{{.TestCampaignID}}">Посмотреть статус</a></div>{{end}}
+      {{if eq .Page "compose"}}{{template "compose" .}}{{end}}
+      {{if eq .Page "images"}}{{template "images" .}}{{end}}
+      {{if eq .Page "groups"}}{{template "groups" .}}{{end}}
+      {{if eq .Page "senders"}}{{template "senders" .}}{{end}}
+      {{if eq .Page "saved"}}{{template "saved" .}}{{end}}
+      {{if eq .Page "history"}}{{template "history" .}}{{end}}
+      {{if eq .Page "campaign" "queue"}}{{template "deliveries" .}}{{end}}
+    </main>
+  </div>
+{{end}}
+</body>
+</html>
+{{define "theme-switch"}}
+<button type="button" class="button secondary compact theme-toggle" data-theme-toggle aria-pressed="false">
+  <span aria-hidden="true">◐</span> Тёмная тема
+</button>
+{{end}}

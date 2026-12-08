@@ -1,0 +1,32 @@
+{{define "saved"}}
+<section class="card">
+  <div class="card-heading">
+    <nav class="tabs" aria-label="Виды сохранённых писем">
+      <a href="/saved" {{if eq .SavedKind ""}}aria-current="page"{{end}}>Все</a>
+      <a href="/saved?kind=draft" {{if eq .SavedKind "draft"}}aria-current="page"{{end}}>Черновики</a>
+      <a href="/saved?kind=template" {{if eq .SavedKind "template"}}aria-current="page"{{end}}>Шаблоны</a>
+    </nav>
+    <a href="/" class="button primary compact">Новая рассылка</a>
+  </div>
+  {{if .SavedMessages}}
+  <ul class="saved-list">
+    {{range .SavedMessages}}<li>
+      <a class="saved-item" href="/saved/{{.ID}}">
+        <span>{{.Title}}<small class="row-hint">{{when .UpdatedAt}}</small></span>
+        <span class="badge">{{if eq .Kind "draft"}}Черновик{{else}}Шаблон{{end}}</span>
+      </a>
+      <div class="saved-actions">
+        {{if eq .Kind "template"}}<a class="button secondary compact" href="/saved/{{.ID}}?use=1">Использовать</a>{{end}}
+        <form action="/saved/{{.ID}}/delete" method="post">
+          <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
+          <button class="button secondary compact" type="submit">Удалить</button>
+        </form>
+      </div>
+    </li>{{end}}
+  </ul>
+  {{else}}
+  <p class="empty-state">Сохраните черновик или шаблон из редактора письма.</p>
+  {{end}}
+  {{template "pagination" .}}
+</section>
+{{end}}

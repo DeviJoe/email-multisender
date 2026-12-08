@@ -1,0 +1,39 @@
+services:
+  worker:
+    build: !reset null
+    pull_policy: never
+
+  nginx:
+    ports: !reset []
+    volumes:
+      - ./deploy/nginx.production.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      proxy:
+      edge:
+        ipv4_address: 172.30.24.3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.24.2
+    depends_on:
+      nginx:
+        condition: service_started
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.24.0/29
+
+volumes:
+  caddy-data:
+  caddy-config:
