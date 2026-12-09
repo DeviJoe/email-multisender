@@ -21,7 +21,7 @@ func (a *App) compose(w http.ResponseWriter, r *http.Request, user session) {
 		http.Redirect(w, r, "/campaigns", http.StatusSeeOther)
 		return
 	}
-	gateway, err := a.defaultGateway(r, user)
+	gateway, err := a.defaultGateway(r.Context(), user.ID)
 	if err != nil {
 		a.lookupError(w, r, err)
 		return
@@ -289,7 +289,7 @@ func (a *App) enqueue(w http.ResponseWriter, r *http.Request, user session) {
 		TestMessage: isTest, ScheduledAt: scheduledAt,
 	}
 	campaignInput.Images = body.Images
-	if err := a.setCampaignFonts(r, &campaignInput, user.ID); err != nil {
+	if err := a.setCampaignFonts(r.Context(), &campaignInput, user.ID); err != nil {
 		if errors.Is(err, store.ErrMissingFont) {
 			invalid(err.Error())
 		} else {

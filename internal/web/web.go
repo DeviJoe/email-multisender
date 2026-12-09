@@ -186,6 +186,7 @@ func (a *App) Handler() http.Handler {
 	a.registerTokens(mux, "/tokens", false)
 	a.registerTokens(mux, "/admin/tokens", true)
 	a.registerAPI(mux)
+	a.registerMCP(mux)
 	a.registerStatistics(mux)
 	if a.MetricsEnabled {
 		a.metrics = newAppMetrics(a)

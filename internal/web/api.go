@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,22 +31,37 @@ func (a *App) registerAPI(mux *http.ServeMux) {
 }
 
 func (a *App) api(write bool, next apiHandler) http.HandlerFunc {
+	return a.bearer(store.TokenAPI, func(w http.ResponseWriter, r *http.Request, user store.AccountAccess) {
+		if write && !user.CanWrite {
+			apiError(w, http.StatusForbidden, "Роль позволяет только просмотр.")
+			return
+		}
+		next(w, r, user)
+	})
+}
+
+func (a *App) bearer(kind store.TokenKind, next apiHandler) http.HandlerFunc {
+	prefix := tokenPrefix(kind)
 	return func(w http.ResponseWriter, r *http.Request) {
 		unauthorized := func() {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="email-multisender"`)
-			apiError(w, http.StatusUnauthorized, "Требуется действующий API-токен.")
+			message := "Требуется действующий API-токен."
+			if kind == store.TokenMCP {
+				message = "Требуется действующий MCP-токен."
+			}
+			apiError(w, http.StatusUnauthorized, message)
 		}
 		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-		if !strings.EqualFold(scheme, "Bearer") || len(token) != 68 || !strings.HasPrefix(token, "ems_") {
+		if !strings.EqualFold(scheme, "Bearer") || len(token) != len(prefix)+64 || !strings.HasPrefix(token, prefix) {
 			unauthorized()
 			return
 		}
-		if _, err := hex.DecodeString(token[4:]); err != nil {
+		if _, err := hex.DecodeString(token[len(prefix):]); err != nil {
 			unauthorized()
 			return
 		}
 		hash := sha256.Sum256([]byte(token))
-		user, err := a.Store.TokenAccess(r.Context(), hash[:])
+		user, err := a.Store.TokenAccess(r.Context(), kind, hash[:])
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			unauthorized()
@@ -53,8 +69,6 @@ func (a *App) api(write bool, next apiHandler) http.HandlerFunc {
 			apiStoreError(w, err)
 		case user.Disabled:
 			unauthorized()
-		case write && !user.CanWrite:
-			apiError(w, http.StatusForbidden, "Роль позволяет только просмотр.")
 		default:
 			next(w, r, user)
 		}
@@ -71,15 +85,25 @@ func apiError(w http.ResponseWriter, status int, message string) {
 	apiJSON(w, status, map[string]string{"error": message})
 }
 
+type apiInputError string
+
+func (e apiInputError) Error() string { return string(e) }
+
 func apiStoreError(w http.ResponseWriter, err error) {
+	status, message := apiErrorDetails(err)
+	apiError(w, status, message)
+}
+
+func apiErrorDetails(err error) (int, string) {
+	var invalid apiInputError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		apiError(w, http.StatusNotFound, "Запись не найдена.")
-	case errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage), errors.Is(err, store.ErrMissingFont):
-		apiError(w, http.StatusUnprocessableEntity, err.Error())
+		return http.StatusNotFound, "Запись не найдена."
+	case errors.As(err, &invalid), errors.Is(err, store.ErrInvalidRecipients), errors.Is(err, store.ErrMissingGroup), errors.Is(err, store.ErrMissingImage), errors.Is(err, store.ErrMissingFont):
+		return http.StatusUnprocessableEntity, err.Error()
 	default:
 		slog.Error("api request", "error", err)
-		apiError(w, http.StatusInternalServerError, "Внутренняя ошибка сервиса.")
+		return http.StatusInternalServerError, "Внутренняя ошибка сервиса."
 	}
 }
 
@@ -128,7 +152,12 @@ func summarizeCampaign(item store.CampaignSummary) apiCampaignSummary {
 	return result
 }
 
-func apiList[T, U any](w http.ResponseWriter, items []T, id func(T) int64, convert func(T) U) {
+type apiPage[T any] struct {
+	Items      []T   `json:"items"`
+	NextBefore int64 `json:"next_before"`
+}
+
+func summarizeList[T, U any](items []T, id func(T) int64, convert func(T) U) apiPage[U] {
 	var next int64
 	if len(items) > store.PageSize {
 		items = items[:store.PageSize]
@@ -138,7 +167,7 @@ func apiList[T, U any](w http.ResponseWriter, items []T, id func(T) int64, conve
 	for _, item := range items {
 		result = append(result, convert(item))
 	}
-	apiJSON(w, http.StatusOK, map[string]any{"items": result, "next_before": next})
+	return apiPage[U]{Items: result, NextBefore: next}
 }
 
 func apiCursor(w http.ResponseWriter, r *http.Request) (store.IDPage, bool) {
@@ -163,7 +192,11 @@ func (a *App) apiCampaigns(w http.ResponseWriter, r *http.Request, user store.Ac
 		apiStoreError(w, err)
 		return
 	}
-	apiList(w, items, func(item store.CampaignSummary) int64 { return item.ID }, summarizeCampaign)
+	apiJSON(w, http.StatusOK, summarizeCampaigns(items))
+}
+
+func summarizeCampaigns(items []store.CampaignSummary) apiPage[apiCampaignSummary] {
+	return summarizeList(items, func(item store.CampaignSummary) int64 { return item.ID }, summarizeCampaign)
 }
 
 func (a *App) apiCampaign(w http.ResponseWriter, r *http.Request, user store.AccountAccess) {
@@ -190,24 +223,34 @@ func (a *App) apiGroups(w http.ResponseWriter, r *http.Request, user store.Accou
 		apiStoreError(w, err)
 		return
 	}
-	apiList(w, items, func(item store.Group) int64 { return item.ID }, func(item store.Group) map[string]any {
-		return map[string]any{"id": item.ID, "name": item.Name, "count": item.Count}
+	apiJSON(w, http.StatusOK, summarizeGroups(items))
+}
+
+type apiGroupSummary struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+func summarizeGroups(items []store.Group) apiPage[apiGroupSummary] {
+	return summarizeList(items, func(item store.Group) int64 { return item.ID }, func(item store.Group) apiGroupSummary {
+		return apiGroupSummary{ID: item.ID, Name: item.Name, Count: item.Count}
 	})
 }
 
 type apiCampaignInput struct {
-	SenderName    string    `json:"sender_name"`
-	SenderAddress string    `json:"sender_address"`
-	Gateway       string    `json:"gateway"`
+	SenderName    string    `json:"sender_name,omitempty"`
+	SenderAddress string    `json:"sender_address,omitempty" jsonschema:"Адрес отправителя из выбранного шлюза. По умолчанию первый разрешённый адрес."`
+	Gateway       string    `json:"gateway,omitempty" jsonschema:"Идентификатор шлюза. По умолчанию шлюз из настроек владельца токена."`
 	Subject       string    `json:"subject"`
-	Format        string    `json:"format"`
+	Format        string    `json:"format" jsonschema:"Формат письма: markdown или html."`
 	Body          string    `json:"body"`
-	To            []string  `json:"to"`
-	Bcc           []string  `json:"bcc"`
-	Groups        []int64   `json:"groups"`
-	BccGroups     []int64   `json:"bcc_groups"`
-	Newsletter    *bool     `json:"newsletter"`
-	ScheduledAt   time.Time `json:"scheduled_at"`
+	To            []string  `json:"to,omitempty" jsonschema:"Адреса получателей."`
+	Bcc           []string  `json:"bcc,omitempty" jsonschema:"Адреса скрытых получателей."`
+	Groups        []int64   `json:"groups,omitempty" jsonschema:"Идентификаторы групп получателей."`
+	BccGroups     []int64   `json:"bcc_groups,omitempty" jsonschema:"Идентификаторы групп скрытых получателей."`
+	Newsletter    *bool     `json:"newsletter,omitempty" jsonschema:"Добавлять отписку. Значение по умолчанию true."`
+	ScheduledAt   time.Time `json:"scheduled_at,omitempty" jsonschema:"Время отправки в RFC 3339. По умолчанию сразу."`
 }
 
 func (a *App) apiEnqueue(w http.ResponseWriter, r *http.Request, user store.AccountAccess) {
@@ -220,12 +263,21 @@ func (a *App) apiEnqueue(w http.ResponseWriter, r *http.Request, user store.Acco
 	if !decodeAPI(w, r, &value) {
 		return
 	}
-	invalid := func(message string) { apiError(w, http.StatusUnprocessableEntity, message) }
+	id, err := a.enqueueFromAPI(r.Context(), user.ID, requestID, value)
+	if err != nil {
+		apiStoreError(w, err)
+		return
+	}
+	w.Header().Set("Location", fmt.Sprintf("/api/v1/campaigns/%d", id))
+	apiJSON(w, http.StatusAccepted, map[string]int64{"id": id})
+}
+
+func (a *App) enqueueFromAPI(ctx context.Context, owner int64, requestID uuid.UUID, value apiCampaignInput) (int64, error) {
 	if value.Gateway == "" {
-		value.Gateway, err = a.defaultGateway(r, session{ID: user.ID})
+		var err error
+		value.Gateway, err = a.defaultGateway(ctx, owner)
 		if err != nil {
-			apiStoreError(w, err)
-			return
+			return 0, err
 		}
 	}
 	addresses := a.gatewayAddresses(value.Gateway)
@@ -233,40 +285,32 @@ func (a *App) apiEnqueue(w http.ResponseWriter, r *http.Request, user store.Acco
 		value.SenderAddress = addresses[0]
 	}
 	if !slices.Contains(addresses, value.SenderAddress) {
-		invalid("Укажите разрешённый адрес выбранного шлюза.")
-		return
+		return 0, apiInputError("Укажите разрешённый адрес выбранного шлюза.")
 	}
 	value.Subject, value.SenderName = strings.TrimSpace(value.Subject), strings.TrimSpace(value.SenderName)
 	if value.Subject == "" || !content.ValidHeader(value.Subject, 200) || !content.ValidHeader(value.SenderName, 100) {
-		invalid("Укажите тему до 200 символов и имя отправителя до 100 символов в одну строку.")
-		return
+		return 0, apiInputError("Укажите тему до 200 символов и имя отправителя до 100 символов в одну строку.")
 	}
 	body, err := content.Render(value.Format, value.Body)
 	if err != nil {
-		invalid(err.Error())
-		return
+		return 0, apiInputError(err.Error())
 	}
 	if body.Text == "" && !body.HasImage {
-		invalid("Добавьте текст или изображение.")
-		return
+		return 0, apiInputError("Добавьте текст или изображение.")
 	}
 	input, err := parseAudience(strings.Join(value.To, "\n"), strings.Join(value.Bcc, "\n"), value.Groups, value.BccGroups)
 	if err != nil {
-		invalid(err.Error())
-		return
+		return 0, apiInputError(err.Error())
 	}
 	if len(value.Groups)+len(value.BccGroups) > 10000 {
-		invalid("Слишком много групп.")
-		return
+		return 0, apiInputError("Слишком много групп.")
 	}
 	newsletter := value.Newsletter == nil || *value.Newsletter
 	if newsletter && a.Mode == "postbox" && a.PublicBaseURL == "" {
-		invalid("Для отписки требуется публичный HTTPS-адрес портала.")
-		return
+		return 0, apiInputError("Для отписки требуется публичный HTTPS-адрес портала.")
 	}
 	if !value.ScheduledAt.IsZero() && (value.ScheduledAt.Year() < 2000 || value.ScheduledAt.Year() > 9999) {
-		invalid("Укажите корректную дату отправки.")
-		return
+		return 0, apiInputError("Укажите корректную дату отправки.")
 	}
 	input.RequestID = requestID
 	input.Campaign = store.Campaign{
@@ -274,18 +318,11 @@ func (a *App) apiEnqueue(w http.ResponseWriter, r *http.Request, user store.Acco
 		Subject: value.Subject, HTML: body.HTML, Text: body.Text, Newsletter: newsletter, ScheduledAt: value.ScheduledAt,
 	}
 	input.Images = body.Images
-	if err := a.setCampaignFonts(r, &input, user.ID); err != nil {
-		apiStoreError(w, err)
-		return
+	if err := a.setCampaignFonts(ctx, &input, owner); err != nil {
+		return 0, err
 	}
 	input.SourceFormat, input.SourceBody = value.Format, value.Body
-	id, err := a.Store.Enqueue(r.Context(), user.ID, input)
-	if err != nil {
-		apiStoreError(w, err)
-		return
-	}
-	w.Header().Set("Location", fmt.Sprintf("/api/v1/campaigns/%d", id))
-	apiJSON(w, http.StatusAccepted, map[string]int64{"id": id})
+	return a.Store.Enqueue(ctx, owner, input)
 }
 
 func (a *App) apiQueueState(w http.ResponseWriter, r *http.Request, user store.AccountAccess) {
@@ -300,16 +337,19 @@ func (a *App) apiQueueState(w http.ResponseWriter, r *http.Request, user store.A
 	if !decodeAPI(w, r, &value) {
 		return
 	}
-	switch value.State {
-	case "active", "paused", "cancelled":
-	default:
-		apiError(w, http.StatusUnprocessableEntity, "Неизвестный статус очереди.")
-		return
-	}
-	if err := a.Store.SetQueueState(r.Context(), user.ID, id, value.State); err != nil {
+	if err := a.changeQueueState(r.Context(), user.ID, id, value.State); err != nil {
 		apiStoreError(w, err)
 		return
 	}
 	w.Header().Set("Location", "/api/v1/campaigns/"+strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) changeQueueState(ctx context.Context, owner, id int64, state string) error {
+	switch state {
+	case "active", "paused", "cancelled":
+		return a.Store.SetQueueState(ctx, owner, id, state)
+	default:
+		return apiInputError("Неизвестный статус очереди.")
+	}
 }

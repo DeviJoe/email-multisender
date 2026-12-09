@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -146,12 +147,12 @@ func (a *App) serveFont(w http.ResponseWriter, r *http.Request, owner int64) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-func (a *App) setCampaignFonts(r *http.Request, input *store.CampaignInput, owner int64) error {
+func (a *App) setCampaignFonts(ctx context.Context, input *store.CampaignInput, owner int64) error {
 	fonts, err := content.FontReferences(input.HTML)
 	if err != nil {
 		return err
 	}
-	if err := a.Store.CheckFonts(r.Context(), owner, fonts); err != nil {
+	if err := a.Store.CheckFonts(ctx, owner, fonts); err != nil {
 		return err
 	}
 	if len(fonts) != 0 && a.Mode == "postbox" && a.PublicBaseURL != "" {

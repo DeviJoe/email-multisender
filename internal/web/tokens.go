@@ -18,6 +18,8 @@ type tokenPage struct {
 	Path                      string
 	All                       bool
 	Owner, Name, Days, Issued string
+	Kind                      store.TokenKind
+	MCPEndpoint               string
 	Entries                   []store.APIToken
 }
 
@@ -33,7 +35,7 @@ func (a *App) registerTokens(mux *http.ServeMux, path string, all bool) {
 	if all {
 		protect = a.administrator
 	}
-	view := tokenPage{Path: path, All: all}
+	view := tokenPage{Path: path, All: all, Kind: store.TokenAPI}
 	mux.HandleFunc("GET "+path, protect(func(w http.ResponseWriter, r *http.Request, user session) {
 		form := view
 		if all {
@@ -50,6 +52,7 @@ func (a *App) registerTokens(mux *http.ServeMux, path string, all bool) {
 }
 
 func (a *App) showTokens(w http.ResponseWriter, r *http.Request, user session, view tokenPage, problem string, status int) {
+	view.MCPEndpoint = a.mcpOrigin(r) + mcpPath
 	data := page{Page: "tokens", Title: "API-токены", User: user, Error: problem}
 	if view.All {
 		data.Page = "admin"
@@ -72,6 +75,13 @@ func (a *App) showTokens(w http.ResponseWriter, r *http.Request, user session, v
 func (a *App) issueToken(w http.ResponseWriter, r *http.Request, user session, view tokenPage) {
 	view.Name = strings.TrimSpace(r.PostForm.Get("name"))
 	view.Days = r.PostForm.Get("days")
+	if kind := r.PostForm.Get("kind"); kind != "" {
+		view.Kind = store.TokenKind(kind)
+	}
+	if view.Kind != store.TokenAPI && view.Kind != store.TokenMCP {
+		a.showTokens(w, r, user, view, "Выберите тип токена API или MCP.", http.StatusUnprocessableEntity)
+		return
+	}
 	if view.All {
 		view.Owner = strings.TrimSpace(r.PostForm.Get("owner"))
 	}
@@ -92,9 +102,10 @@ func (a *App) issueToken(w http.ResponseWriter, r *http.Request, user session, v
 			return
 		}
 	}
-	token := "ems_" + hex.EncodeToString(randBytes())
+	prefix := tokenPrefix(view.Kind)
+	token := prefix + hex.EncodeToString(randBytes())
 	hash := sha256.Sum256([]byte(token))
-	err = a.Store.AddAPIToken(r.Context(), ownerID, view.Name, token[:12], hash[:], time.Now().Add(time.Duration(days)*24*time.Hour))
+	err = a.Store.AddAPIToken(r.Context(), ownerID, view.Kind, view.Name, token[:len(prefix)+8], hash[:], time.Now().Add(time.Duration(days)*24*time.Hour))
 	if errors.Is(err, store.ErrNotFound) {
 		a.showTokens(w, r, user, view, "Учётная запись недоступна.", http.StatusNotFound)
 		return
@@ -105,6 +116,13 @@ func (a *App) issueToken(w http.ResponseWriter, r *http.Request, user session, v
 	}
 	view.Issued, view.Name, view.Days = token, "", ""
 	a.showTokens(w, r, user, view, "", http.StatusOK)
+}
+
+func tokenPrefix(kind store.TokenKind) string {
+	if kind == store.TokenMCP {
+		return "ems_mcp_"
+	}
+	return "ems_"
 }
 
 func (a *App) revokeToken(w http.ResponseWriter, r *http.Request, user session, view tokenPage) {

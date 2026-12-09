@@ -1,7 +1,7 @@
 {{define "api-tokens"}}
 {{if .Tokens.Issued}}
 <div class="notice" role="status">
-  <label for="issued-token">Скопируйте токен сейчас. Он показывается один раз.</label>
+  <label for="issued-token">Скопируйте {{if eq .Tokens.Kind "mcp"}}MCP-токен{{else}}API-токен{{end}} сейчас. Он показывается один раз.</label>
   <input id="issued-token" class="issued-token" value="{{.Tokens.Issued}}" readonly autocomplete="off" spellcheck="false">
 </div>
 {{end}}
@@ -11,14 +11,14 @@
     {{range .Tokens.Entries}}
     <div class="token-row">
       <div>
-        <strong>{{.Name}}</strong>
+        <strong>{{.Name}}</strong> <span class="badge">{{if eq .Kind "mcp"}}MCP{{else}}API{{end}}</span>
         <div><code>{{.Prefix}}…</code>{{if $.Tokens.All}} · {{.Username}}{{end}}</div>
         <p class="hint">{{if .RevokedAt}}Отозван {{when .RevokedAt}}{{else}}Действует до {{when .ExpiresAt}}{{end}}</p>
       </div>
       {{if not .RevokedAt}}
       <form action="{{$.Tokens.Path}}/{{.ID}}/revoke" method="post">
         <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
-        <button class="button secondary danger compact" data-confirm="Отозвать API-токен?">Отозвать</button>
+        <button class="button secondary danger compact" data-confirm="Отозвать токен?">Отозвать</button>
       </form>
       {{end}}
     </div>
@@ -30,11 +30,20 @@
     <form action="{{.Tokens.Path}}" method="post" class="form-section stack">
       <input type="hidden" name="csrf" value="{{.User.CSRF}}">
       {{if .Tokens.All}}<label>Логин владельца<input name="owner" required maxlength="63" value="{{.Tokens.Owner}}" autocomplete="off"></label>{{end}}
+      <label>Тип токена<select name="kind">
+        <option value="api" {{if eq .Tokens.Kind "api"}}selected{{end}}>API</option>
+        <option value="mcp" {{if eq .Tokens.Kind "mcp"}}selected{{end}}>MCP</option>
+      </select></label>
       <label>Название<input name="name" required maxlength="100" placeholder="Интеграция" value="{{.Tokens.Name}}"></label>
       <label>Срок действия в днях<input name="days" type="number" min="1" max="365" value="{{or .Tokens.Days "90"}}" required></label>
       <p class="hint">Токен наследует права владельца и обращается к его данным. Для внешней учётной записи требуется повторный вход каждые 12 часов.</p>
       <button class="button primary">Создать токен</button>
     </form>
+    <div class="card-heading"><h2>Подключение MCP</h2></div>
+    <div class="form-section stack">
+      <label>URL сервера<input value="{{.Tokens.MCPEndpoint}}" readonly spellcheck="false"></label>
+      <p class="hint">Транспорт Streamable HTTP. Добавьте MCP-токен в заголовок <code>Authorization: Bearer &lt;токен&gt;</code>.</p>
+    </div>
   </section>
 </div>
 {{end}}

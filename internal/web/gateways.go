@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -71,8 +72,8 @@ func (a *App) allSenderAddresses() []string {
 	return addresses
 }
 
-func (a *App) defaultGateway(r *http.Request, user session) (string, error) {
-	gateway, err := a.Store.DefaultGateway(r.Context(), user.ID)
+func (a *App) defaultGateway(ctx context.Context, owner int64) (string, error) {
+	gateway, err := a.Store.DefaultGateway(ctx, owner)
 	if err != nil {
 		return "", err
 	}
@@ -83,7 +84,7 @@ func (a *App) defaultGateway(r *http.Request, user session) (string, error) {
 }
 
 func (a *App) gateways(w http.ResponseWriter, r *http.Request, user session) {
-	gateway, err := a.defaultGateway(r, user)
+	gateway, err := a.defaultGateway(r.Context(), user.ID)
 	if err != nil {
 		a.lookupError(w, r, err)
 		return
