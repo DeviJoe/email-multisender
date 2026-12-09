@@ -63,7 +63,6 @@ type statisticsPlot struct {
 	Title  string
 	Series []statisticKind
 	Days   []statisticsPlotDay
-	Empty  bool
 }
 
 type statisticsPlotDay struct {
@@ -130,7 +129,7 @@ func (a *App) statistics(w http.ResponseWriter, r *http.Request, user session) {
 	var id int64
 	ctx := r.Context()
 	data := page{Page: "statistics", Title: "Статистика", User: user}
-	view := statisticsPage{Path: "/statistics", Kinds: statisticsKinds}
+	view := statisticsPage{Path: "/statistics"}
 	if raw := r.PathValue("id"); raw != "" {
 		var ok bool
 		id, ok = positiveID(raw)
@@ -153,22 +152,31 @@ func (a *App) statistics(w http.ResponseWriter, r *http.Request, user session) {
 		return
 	}
 	view.From, view.To, view.Gateway = params.Get("from"), params.Get("to"), filter.Gateway
-	view.Tab = "events"
-	if id != 0 && r.URL.Query().Get("tab") == "links" {
-		view.Tab = "links"
-	}
-	if kind := r.URL.Query().Get("kind"); id != 0 && view.Tab == "events" && statisticsLabel(kind) != kind {
-		view.Kind = kind
-		params.Set("kind", kind)
-	}
-	if view.Tab == "links" {
-		params.Set("tab", "links")
-	}
 	var err error
 	view.Summary, err = a.Store.StatisticsSummary(ctx, filter)
 	if err != nil {
 		a.internalError(w, err)
 		return
+	}
+	reactions := view.Summary.Reactions
+	view.Kinds = append(view.Kinds, statisticsKinds[:5]...)
+	for i, count := range []int{reactions.OpenEvents, reactions.ClickEvents, reactions.OptOuts, reactions.Spam} {
+		if count > 0 {
+			view.Kinds = append(view.Kinds, statisticsKinds[i+5])
+		}
+	}
+	view.Tab = "events"
+	if id != 0 && reactions.LinkedClicks > 0 && r.URL.Query().Get("tab") == "links" {
+		view.Tab = "links"
+		params.Set("tab", "links")
+	} else if id != 0 {
+		for _, kind := range view.Kinds {
+			if kind.Key == r.URL.Query().Get("kind") {
+				view.Kind = kind.Key
+				params.Set("kind", view.Kind)
+				break
+			}
+		}
 	}
 	view.Metrics, view.Statuses = statisticsMetrics(view.Summary)
 	days, err := a.Store.StatisticsTimeline(ctx, filter, a.Location.String())
@@ -176,9 +184,13 @@ func (a *App) statistics(w http.ResponseWriter, r *http.Request, user session) {
 		a.internalError(w, err)
 		return
 	}
-	view.Plots = []statisticsPlot{
+	for _, plot := range []statisticsPlot{
 		buildStatisticsPlot("Доставка по дням", filter, statisticsKinds[:5], days),
 		buildStatisticsPlot("Реакции по дням", filter, statisticsKinds[5:], days),
+	} {
+		if len(plot.Series) > 0 {
+			view.Plots = append(view.Plots, plot)
+		}
 	}
 	cursor := pageCursor(r)
 	switch {
@@ -209,9 +221,11 @@ func (a *App) statistics(w http.ResponseWriter, r *http.Request, user session) {
 		if err == nil {
 			view.Events = listPage(view.Events, cursor, &data.pagination, view.Path, params, func(item store.StatisticsEvent) int64 { return item.ID })
 		}
-		view.Export = view.Path + "/events.csv?" + url.Values{"kind": {view.Kind}}.Encode()
+		if len(view.Events) > 0 {
+			view.Export = view.Path + "/events.csv?" + url.Values{"kind": {view.Kind}}.Encode()
+		}
 	}
-	if err == nil && id != 0 {
+	if err == nil && id != 0 && (reactions.OpenEvents > 0 || reactions.ClickEvents > 0) {
 		view.Devices, err = a.Store.StatisticsDevices(ctx, filter)
 	}
 	if err != nil {
@@ -223,21 +237,28 @@ func (a *App) statistics(w http.ResponseWriter, r *http.Request, user session) {
 }
 
 func buildStatisticsPlot(title string, filter store.StatisticsFilter, series []statisticKind, events []store.StatisticsDay) statisticsPlot {
-	plot := statisticsPlot{Title: title, Series: series, Empty: true}
+	plot := statisticsPlot{Title: title}
 	counts := make(map[string]map[string]int)
+	observed := make(map[string]bool)
 	for _, event := range events {
 		if counts[event.Date] == nil {
 			counts[event.Date] = make(map[string]int)
 		}
 		counts[event.Date][event.Kind] = event.Count
+		observed[event.Kind] = true
+	}
+	for _, kind := range series {
+		if observed[kind.Key] {
+			plot.Series = append(plot.Series, kind)
+		}
+	}
+	if len(plot.Series) == 0 {
+		return plot
 	}
 	for day := filter.From; day.Before(filter.Until); day = day.AddDate(0, 0, 1) {
-		row := statisticsPlotDay{Date: day.Format("02.01"), Counts: make([]int, len(series))}
-		for i, kind := range series {
+		row := statisticsPlotDay{Date: day.Format("02.01"), Counts: make([]int, len(plot.Series))}
+		for i, kind := range plot.Series {
 			row.Counts[i] = counts[day.Format(time.DateOnly)][kind.Key]
-			if row.Counts[i] != 0 {
-				plot.Empty = false
-			}
 		}
 		plot.Days = append(plot.Days, row)
 	}
@@ -248,11 +269,17 @@ func statisticsMetrics(s store.StatisticsSummary) ([]statisticsMetric, []statist
 	metrics := []statisticsMetric{
 		{"Принято Postbox", fmt.Sprintf("из %d адресатов", s.Total), s.Sent},
 		{"Доставлено", statisticsRate(s.Delivered, s.Sent) + " от принятых", s.Delivered},
+		{"Возвраты", statisticsRate(s.Bounced, s.Sent) + " от принятых", s.Bounced},
+	}
+	for _, metric := range []statisticsMetric{
 		{"Уникальные открытия", fmt.Sprintf("%s от доставленных · всего %d", statisticsRate(s.Opened, s.Delivered), s.OpenEvents), s.Opened},
 		{"Уникальные переходы", fmt.Sprintf("CTR %s · всего %d", statisticsRate(s.Clicked, s.Delivered), s.ClickEvents), s.Clicked},
-		{"Возвраты", statisticsRate(s.Bounced, s.Sent) + " от принятых", s.Bounced},
 		{"Отписки", statisticsRate(s.OptOuts, s.Delivered) + " от доставленных", s.OptOuts},
 		{"Жалобы на спам", statisticsRate(s.Spam, s.Delivered) + " от доставленных", s.Spam},
+	} {
+		if metric.Value > 0 {
+			metrics = append(metrics, metric)
+		}
 	}
 	statuses := []statisticsMetric{
 		{Label: "В работе", Value: s.Pending}, {Label: "Принято, ждём доставку", Value: s.Sent - s.Delivered - s.Delayed - s.Bounced},

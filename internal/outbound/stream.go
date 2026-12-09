@@ -153,6 +153,24 @@ func (s Stream) getIterator(ctx context.Context, shard, sequence string) (string
 	return response.ShardIterator, err
 }
 
+type streamRecords struct {
+	NextShardIterator string
+	Records           []struct {
+		Data           []byte
+		SequenceNumber string
+	}
+}
+
+func (s Stream) getRecords(ctx context.Context, iterator string) (streamRecords, error) {
+	input := struct {
+		ShardIterator string
+		Limit         int
+	}{iterator, 100}
+	var response streamRecords
+	err := s.kinesis(ctx, "GetRecords", input, &response)
+	return response, err
+}
+
 func (s Stream) read(ctx context.Context, shard string, cursor *shardCursor) error {
 	if cursor.iterator == "" {
 		iterator, err := s.getIterator(ctx, shard, cursor.point.Sequence)
@@ -171,18 +189,8 @@ func (s Stream) read(ctx context.Context, shard string, cursor *shardCursor) err
 		cursor.iterator = iterator
 	}
 
-	input := struct {
-		ShardIterator string
-		Limit         int
-	}{cursor.iterator, 100}
-	var response struct {
-		NextShardIterator string
-		Records           []struct {
-			Data           []byte
-			SequenceNumber string
-		}
-	}
-	if err := s.kinesis(ctx, "GetRecords", input, &response); err != nil {
+	response, err := s.getRecords(ctx, cursor.iterator)
+	if err != nil {
 		cursor.iterator = ""
 		return err
 	}

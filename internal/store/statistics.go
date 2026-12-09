@@ -8,6 +8,22 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ReplayActivity imports historical notifications into reports without touching delivery state or stream checkpoints.
+func (s Store) ReplayActivity(ctx context.Context, events []Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := recordActivity(ctx, tx, events); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func recordActivity(ctx context.Context, tx pgx.Tx, events []Event) error {
 	var batch pgx.Batch
 	for _, event := range events {
@@ -47,11 +63,11 @@ type StatisticsFilter struct {
 }
 
 type Reactions struct {
-	Opened, OpenEvents, Clicked, ClickEvents, OptOuts, Spam int
+	Opened, OpenEvents, Clicked, ClickEvents, LinkedClicks, OptOuts, Spam int
 }
 
 func (r *Reactions) scan() []any {
-	return []any{&r.Opened, &r.OpenEvents, &r.Clicked, &r.ClickEvents, &r.OptOuts, &r.Spam}
+	return []any{&r.Opened, &r.OpenEvents, &r.Clicked, &r.ClickEvents, &r.LinkedClicks, &r.OptOuts, &r.Spam}
 }
 
 type StatisticsSummary struct {
@@ -82,6 +98,7 @@ const reactionKinds = `kind IN ('open', 'click', 'unsubscribe', 'complaint')`
 const reactionColumns = `
 	count(DISTINCT delivery_id) FILTER (WHERE kind = 'open'), count(*) FILTER (WHERE kind = 'open'),
 	count(DISTINCT delivery_id) FILTER (WHERE kind = 'click'), count(*) FILTER (WHERE kind = 'click'),
+	count(*) FILTER (WHERE kind = 'click' AND link <> ''),
 	count(*) FILTER (WHERE kind = 'unsubscribe'), count(*) FILTER (WHERE kind = 'complaint')`
 
 func (s Store) StatisticsSummary(ctx context.Context, filter StatisticsFilter) (StatisticsSummary, error) {

@@ -153,7 +153,7 @@ docker compose up -d --build --wait
 
 Вкладка «Статистика» показывает доставку, открытия, переходы, отписки и жалобы по реальным рассылкам. В отчёте по рассылке доступны события по получателям, переходы по отдельным ссылкам, устройства по признакам почтового клиента и выгрузка событий в CSV. Процент открытий и CTR рассчитываются от доставленных писем, уникальные события считаются по получателям внутри каждой рассылки.
 
-Для полного отчёта включите в существующей подписке каждого шлюза `SEND`, `DELIVERY`, `DELIVERY_DELAY`, `BOUNCE`, `RENDERING_FAILURE`, `OPEN`, `CLICK`, `SUBSCRIPTION` и `COMPLAINT`. Postbox добавляет отслеживание в HTML-письма с одним получателем. События записываются с момента запуска нового обработчика. Сводные статусы доставки уже отправленных писем сохраняются. [Открытия](https://yandex.cloud/ru/docs/postbox/concepts/mail-opened) · [Переходы](https://yandex.cloud/ru/docs/postbox/concepts/click-tracking)
+Для полного отчёта включите в существующей подписке каждого шлюза `SEND`, `DELIVERY`, `DELIVERY_DELAY`, `BOUNCE`, `RENDERING_FAILURE`, `OPEN`, `CLICK`, `SUBSCRIPTION` и `COMPLAINT`. Postbox добавляет отслеживание в HTML-письма с одним получателем. При обновлении `docker compose run --rm --no-deps worker replay-postbox-statistics kotz1k` восстанавливает отчёт из уведомлений, которые ещё хранятся в Data Streams. Для основного шлюза передайте `devijoe`. Команду можно повторять. Она загружает только данные для отчёта, а состояние очереди и позицию воркера определяет основной обработчик. [Открытия](https://yandex.cloud/ru/docs/postbox/concepts/mail-opened) · [Переходы](https://yandex.cloud/ru/docs/postbox/concepts/click-tracking)
 
 ## Хранилище изображений
 

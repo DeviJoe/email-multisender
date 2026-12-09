@@ -54,9 +54,9 @@ func run(ctx context.Context, args []string) error {
 			return fmt.Errorf("health check: HTTP %d", probe.StatusCode)
 		}
 		return nil
-	case "serve", "worker", "migrate", "create-user":
+	case "serve", "worker", "migrate", "create-user", "replay-postbox-statistics":
 	default:
-		return errors.New("команды: serve, worker, migrate, create-user <логин>")
+		return errors.New("команды: serve, worker, migrate, create-user <логин>, replay-postbox-statistics <шлюз>")
 	}
 
 	start, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -80,6 +80,8 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	case "create-user":
 		return createUser(ctx, storage, args[1:])
+	case "replay-postbox-statistics":
+		return replayPostboxStatistics(ctx, storage, args[1:])
 	}
 
 	storage.ImagesConfig, err = configuredImageStorage()
@@ -236,12 +238,9 @@ func runWorker(ctx context.Context, worker outbound.Worker, mode, streamName, ba
 		smtpStreamName := os.Getenv("SMTP_YDS_STREAM")
 		smtpClient := client
 		if smtpStreamName != "" && smtpStreamName != streamName {
-			smtpKey, smtpSecret := os.Getenv("SMTP_YDS_ACCESS_KEY_ID"), os.Getenv("SMTP_YDS_SECRET_ACCESS_KEY")
-			if (smtpKey == "") != (smtpSecret == "") {
-				return errors.New("укажите обе переменные SMTP_YDS_ACCESS_KEY_ID и SMTP_YDS_SECRET_ACCESS_KEY")
-			}
-			if smtpKey != "" {
-				smtpClient = outbound.NewClient(smtpKey, smtpSecret)
+			smtpClient, err = configuredSMTPStreamClient(client)
+			if err != nil {
+				return err
 			}
 		}
 		readStream := func(name string, credentials *outbound.Client) {
@@ -262,6 +261,41 @@ func runWorker(ctx context.Context, worker outbound.Worker, mode, streamName, ba
 	worker.Run(ctx)
 	running.Wait()
 	return nil
+}
+
+func configuredSMTPStreamClient(fallback *outbound.Client) (*outbound.Client, error) {
+	key, secret := os.Getenv("SMTP_YDS_ACCESS_KEY_ID"), os.Getenv("SMTP_YDS_SECRET_ACCESS_KEY")
+	if (key == "") != (secret == "") {
+		return nil, errors.New("укажите обе переменные SMTP_YDS_ACCESS_KEY_ID и SMTP_YDS_SECRET_ACCESS_KEY")
+	}
+	if key == "" {
+		return fallback, nil
+	}
+	return outbound.NewClient(key, secret), nil
+}
+
+func replayPostboxStatistics(ctx context.Context, storage store.Store, args []string) error {
+	if len(args) != 1 || (args[0] != store.GatewayDevijoe && args[0] != store.GatewayKotz1k) {
+		return errors.New("укажите шлюз devijoe или kotz1k")
+	}
+	key, secret := os.Getenv("YC_ACCESS_KEY_ID"), os.Getenv("YC_SECRET_ACCESS_KEY")
+	stream := outbound.Stream{Client: outbound.NewClient(key, secret), Store: storage, Endpoint: outbound.StreamEndpoint, Name: os.Getenv("YDS_STREAM")}
+	if args[0] == store.GatewayKotz1k {
+		stream.Name = os.Getenv("SMTP_YDS_STREAM")
+		var err error
+		stream.Client, err = configuredSMTPStreamClient(stream.Client)
+		if err != nil {
+			return err
+		}
+	}
+	if stream.Name == "" || !stream.Client.Credentials.HasKeys() {
+		return errors.New("для шлюза требуется настроенный поток Data Streams и ключи чтения")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	counts, err := stream.ReplayActivity(ctx)
+	slog.Info("Postbox statistics replay", "gateway", args[0], "notifications", counts)
+	return err
 }
 
 func createUser(ctx context.Context, storage store.Store, args []string) error {

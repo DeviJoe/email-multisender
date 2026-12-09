@@ -473,7 +473,7 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 		}
 		filter := StatisticsFilter{Owner: account.ID, Campaign: campaign, From: at.Add(-time.Hour), Until: at.Add(time.Hour)}
 		summary, err := s.StatisticsSummary(ctx, filter)
-		if err != nil || summary.Delivered != 1 || summary.Reactions != (Reactions{Opened: 1, OpenEvents: 2, Clicked: 1, ClickEvents: 1, OptOuts: 1}) {
+		if err != nil || summary.Delivered != 1 || summary.Reactions != (Reactions{Opened: 1, OpenEvents: 2, Clicked: 1, ClickEvents: 1, LinkedClicks: 1, OptOuts: 1}) {
 			t.Fatalf("summary: %+v, %v", summary, err)
 		}
 		links, err := s.StatisticsLinks(ctx, account.ID, campaign, 0)
@@ -484,6 +484,24 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 		foreign, err := s.StatisticsSummary(ctx, filter)
 		if err != nil || foreign.Campaigns != 0 || foreign.OpenEvents != 0 {
 			t.Fatalf("foreign summary: %+v, %v", foreign, err)
+		}
+		replay := []Event{{ProviderID: "stats-message", Key: "historical-bounce", Kind: "bounced", Status: "bounced", At: at.Add(-time.Hour)}}
+		for range 2 {
+			if err := s.ReplayActivity(ctx, replay); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restored, err := s.StatisticsEvents(ctx, account.ID, campaign, "bounced", IDPage{})
+		if err != nil || len(restored) != 1 {
+			t.Fatalf("restored events: %+v, %v", restored, err)
+		}
+		current, err := s.Campaign(ctx, account.ID, campaign)
+		if err != nil || current.Delivered != 1 || current.Bounced != 0 {
+			t.Fatalf("replay changed delivery counts: %+v, %v", current.Counts, err)
+		}
+		point, err := s.Checkpoint(ctx, "statistics-test", "shard-0")
+		if err != nil || point.Sequence != "2" {
+			t.Fatalf("replay changed checkpoint: %+v, %v", point, err)
 		}
 	})
 
