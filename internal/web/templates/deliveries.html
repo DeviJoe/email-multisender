@@ -105,7 +105,7 @@
       <thead><tr>{{if $canSelect}}<th scope="col" class="delivery-selection"><input type="checkbox" data-resend-all aria-label="Выбрать доступных получателей на странице" disabled></th>{{end}}{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
       <tbody>{{range .Deliveries}}<tr id="delivery-{{.ID}}">
         {{if $canSelect}}
-        <td class="delivery-selection">{{if .CanResend}}<input type="checkbox" value="{{.ID}}" data-resend-recipient data-policy-rejection="{{.PolicyRejection}}" aria-label="Выбрать {{.Address}}" disabled>{{end}}</td>
+        <td class="delivery-selection">{{if .CanResend}}<input type="checkbox" value="{{.ID}}" data-resend-recipient aria-label="Выбрать {{.Address}}" disabled>{{end}}</td>
         {{end}}
         {{if eq $.Page "queue"}}<td><a href="/campaigns/{{.CampaignID}}">{{.Subject}}</a></td>{{end}}
         <th scope="row">{{.Address}}
@@ -156,7 +156,6 @@
     <input type="hidden" name="request_id" value="{{.ResendRequestID}}">
     <div class="form-section stack">
       <p data-resend-summary></p>
-      <label data-policy-confirmation class="inline-check" hidden><input type="checkbox" name="confirm_policy" value="1"> Почтовый сервис снял блокировку</label>
       <p class="hint" data-resend-feedback role="status" hidden></p>
     </div>
     <div class="card-footer campaign-actions">

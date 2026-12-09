@@ -35,7 +35,7 @@ func (a *App) resendDeliveries(w http.ResponseWriter, r *http.Request, user sess
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	result, err := a.Store.ResendDeliveries(r.Context(), user.ID, campaign, ids, requestID, r.PostForm.Get("confirm_policy") == "1")
+	result, err := a.Store.ResendDeliveries(r.Context(), user.ID, campaign, ids, requestID)
 	if err != nil {
 		a.lookupError(w, r, err)
 		return
@@ -48,7 +48,6 @@ func (a *App) resendDeliveries(w http.ResponseWriter, r *http.Request, user sess
 			"unsubscribed": {strconv.Itoa(result.Unsubscribed)},
 			"complaints":   {strconv.Itoa(result.Complaints)},
 			"hard_bounces": {strconv.Itoa(result.HardBounces)},
-			"unconfirmed":  {strconv.Itoa(result.UnconfirmedPolicy)},
 		}
 		location = fmt.Sprintf("/campaigns/%d?%s", result.CampaignID, query.Encode())
 	}
@@ -69,7 +68,7 @@ func resendFeedback(result store.ResendResult) string {
 		count int
 	}{
 		{"отписки", result.Unsubscribed}, {"жалобы", result.Complaints},
-		{"постоянные ошибки доставки", result.HardBounces}, {"снятие блокировки не подтверждено", result.UnconfirmedPolicy},
+		{"постоянные ошибки доставки", result.HardBounces},
 		{"недоступные или уже обработанные строки", result.Unavailable},
 	} {
 		if reason.count > 0 {

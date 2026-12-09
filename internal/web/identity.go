@@ -72,7 +72,7 @@ func (a *App) saveAuthSettings(w http.ResponseWriter, r *http.Request, user sess
 		http.NotFound(w, r)
 		return
 	}
-	fail := func(message string) { a.showAdmin(w, r, user, "auth", "", message, http.StatusUnprocessableEntity) }
+	fail := func(message string) { a.showAdmin(w, r, user, "auth", message, http.StatusUnprocessableEntity) }
 	enabled := r.PostForm.Get("enabled") == "on"
 	settings := providerSettings{
 		URL: strings.TrimSpace(r.PostForm.Get("url")), ClientID: strings.TrimSpace(r.PostForm.Get("client_id")),

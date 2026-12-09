@@ -89,38 +89,20 @@ func (s Store) UpdateManagedUser(ctx context.Context, id int64, role, passwordHa
 }
 
 type AccountRole struct {
-	Name, Label          string
-	CanWrite, SystemRole bool
+	Name, Label string
+	CanWrite    bool
 }
 
 func (s Store) Roles(ctx context.Context) ([]AccountRole, error) {
-	rows, err := s.DB.Query(ctx, "SELECT name, label, can_write, system_role FROM account_roles ORDER BY system_role DESC, name")
+	rows, err := s.DB.Query(ctx, "SELECT name, label, can_write FROM account_roles ORDER BY can_write, (name = 'admin')")
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AccountRole, error) {
 		var role AccountRole
-		err := row.Scan(&role.Name, &role.Label, &role.CanWrite, &role.SystemRole)
+		err := row.Scan(&role.Name, &role.Label, &role.CanWrite)
 		return role, err
 	})
-}
-
-func (s Store) SaveRole(ctx context.Context, role AccountRole) error {
-	tag, err := s.DB.Exec(ctx, `INSERT INTO account_roles (name, label, can_write) VALUES ($1, $2, $3)
-		ON CONFLICT (name) DO UPDATE SET label = EXCLUDED.label, can_write = EXCLUDED.can_write
-		WHERE NOT account_roles.system_role`, role.Name, role.Label, role.CanWrite)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
-func (s Store) DeleteRole(ctx context.Context, name string) error {
-	tag, err := s.DB.Exec(ctx, "DELETE FROM account_roles WHERE name = $1 AND NOT system_role", name)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
 }
 
 type APIToken struct {
@@ -130,11 +112,12 @@ type APIToken struct {
 	RevokedAt              *time.Time
 }
 
-func (s Store) APITokens(ctx context.Context, page IDPage) ([]APIToken, error) {
+// APITokens lists a user's tokens. Administrators may pass ownerID 0 to list all tokens.
+func (s Store) APITokens(ctx context.Context, ownerID int64, page IDPage) ([]APIToken, error) {
 	cursor, boundary, order := page.Descending()
 	rows, err := s.DB.Query(ctx, `SELECT t.id, t.owner_id, a.username, t.name, t.prefix, t.created_at, t.expires_at, t.revoked_at
 		FROM api_tokens t JOIN accounts a ON a.id = t.owner_id
-		WHERE t.id`+boundary+`$1 ORDER BY t.id`+order+` LIMIT $2`, cursor, PageSize+1)
+		WHERE ($3::bigint = 0 OR t.owner_id = $3) AND t.id`+boundary+`$1 ORDER BY t.id`+order+` LIMIT $2`, cursor, PageSize+1, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -145,17 +128,28 @@ func (s Store) APITokens(ctx context.Context, page IDPage) ([]APIToken, error) {
 	})
 }
 
+func (s Store) APITokenOwnerID(ctx context.Context, username string) (int64, error) {
+	var id int64
+	err := s.DB.QueryRow(ctx, "SELECT id FROM accounts WHERE username = $1", username).Scan(&id)
+	return id, err
+}
+
 func (s Store) AddAPIToken(ctx context.Context, owner int64, name, prefix string, hash []byte, expires time.Time) error {
 	tag, err := s.DB.Exec(ctx, `INSERT INTO api_tokens (owner_id, name, prefix, token_hash, expires_at)
-		SELECT id, $2, $3, $4, $5 FROM accounts WHERE id = $1 AND NOT disabled`, owner, name, prefix, hash, expires)
+		SELECT id, $2, $3, $4, $5 FROM accounts WHERE id = $1`, owner, name, prefix, hash, expires)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return err
 }
 
-func (s Store) RevokeAPIToken(ctx context.Context, id int64) error {
-	_, err := s.DB.Exec(ctx, "UPDATE api_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1", id)
+// RevokeAPIToken limits revocation to ownerID unless an administrator passes 0.
+func (s Store) RevokeAPIToken(ctx context.Context, ownerID, id int64) error {
+	tag, err := s.DB.Exec(ctx, `UPDATE api_tokens SET revoked_at = coalesce(revoked_at, now())
+		WHERE id = $1 AND ($2::bigint = 0 OR owner_id = $2)`, id, ownerID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }
 

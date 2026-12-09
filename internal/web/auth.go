@@ -92,7 +92,7 @@ func (a *App) requireSession(next signedHandler, unauthorized bool) http.Handler
 		user.Username, user.CanWrite, user.Admin = access.Username, access.CanWrite, access.Admin()
 		if r.Method == http.MethodPost {
 			switch r.Pattern {
-			case "POST /logout", "POST /preview", "POST /editor/convert", "POST /audience-preview":
+			case "POST /logout", "POST /preview", "POST /editor/convert", "POST /audience-preview", "POST /tokens", "POST /tokens/{id}/revoke":
 			default:
 				if !user.CanWrite {
 					http.Error(w, "Недостаточно прав для изменения данных.", http.StatusForbidden)

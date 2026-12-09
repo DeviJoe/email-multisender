@@ -6,15 +6,15 @@
   <title>{{.Title}} · Email Multisender</title>
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/app.css">
-  {{if eq .Page "admin"}}<link rel="stylesheet" href="/static/admin.css">{{end}}
+  <link rel="stylesheet" href="/static/app.css?v=tokens">
+  {{if eq .Page "admin"}}<link rel="stylesheet" href="/static/admin.css?v=tokens">{{end}}
   {{if eq .Page "compose"}}
   <script defer src="/static/rich-editor.js"></script>
   <script defer src="/static/editor-fonts.js"></script>
   <script defer src="/static/emoji-picker.js"></script>
   {{end}}
   <script defer src="/static/app.js"></script>
-  {{if eq .Page "campaign"}}<script defer src="/static/resends.js"></script>{{end}}
+  {{if eq .Page "campaign"}}<script defer src="/static/resends.js?v=2"></script>{{end}}
 </head>
 <body>
 {{if eq .Page "unsubscribe" "unsubscribe_done"}}
@@ -66,6 +66,7 @@
         <a href="/senders" {{if eq .Page "senders"}}aria-current="page"{{end}}>Отправители</a>
         <a href="/gateways" {{if eq .Page "gateways"}}aria-current="page"{{end}}>Шлюзы</a>
         <a href="/queue" {{if eq .Page "queue"}}aria-current="page"{{end}}>Очередь</a>
+        <a href="/tokens" {{if eq .Page "tokens"}}aria-current="page"{{end}}>API-токены</a>
       </nav>
       <div class="sidebar-footer">
         {{if .User.Admin}}<a class="button secondary compact sidebar-admin" href="/admin">Администрирование</a>{{end}}
@@ -107,6 +108,7 @@
       {{if eq .Page "gateways"}}{{template "gateways" .}}{{end}}
       {{if eq .Page "saved"}}{{template "saved" .}}{{end}}
       {{if eq .Page "history"}}{{template "history" .}}{{end}}
+      {{if eq .Page "tokens"}}{{template "api-tokens" .}}{{end}}
       {{if eq .Page "campaign" "queue"}}{{template "deliveries" .}}{{end}}
     </main>
   </div>

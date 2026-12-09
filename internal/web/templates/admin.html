@@ -29,7 +29,7 @@
             {{range .Admin.Users}}
             {{$account := .}}
             <details class="admin-row">
-              <summary><strong>{{.Username}}</strong> <span class="badge">{{.Role}}</span>{{if .Disabled}} <span class="badge state-failed">Вход выключен</span>{{end}}</summary>
+              <summary><strong>{{.Username}}</strong> {{range $.Admin.Roles}}{{if eq .Name $account.Role}}<span class="badge">{{.Label}}</span>{{end}}{{end}}{{if .Disabled}} <span class="badge state-failed">Вход выключен</span>{{end}}</summary>
               <form action="/admin/users/{{.ID}}" method="post" class="stack admin-row-form">
                 <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
                 {{if eq .AuthProvider "local"}}
@@ -58,79 +58,19 @@
         </section>
       </div>
       {{else if eq .Admin.Section "roles"}}
-      <div class="admin-grid">
-        <section class="card">
-          <div class="card-heading"><h2>Доступные роли</h2></div>
-          <div class="admin-list">
-            {{range .Admin.Roles}}
-              {{if .SystemRole}}
-              <div class="admin-row"><strong>{{.Label}}</strong> <code>{{.Name}}</code><p class="hint">{{if eq .Name "admin"}}Настройки портала, управление пользователями и рассылки{{else if .CanWrite}}Просмотр, редактирование и отправка{{else}}Просмотр собственных данных{{end}}</p></div>
-              {{else}}
-              <details class="admin-row">
-                <summary><strong>{{.Label}}</strong> <code>{{.Name}}</code></summary>
-                <form action="/admin/roles" method="post" class="stack admin-row-form">
-                  <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
-                  <input type="hidden" name="name" value="{{.Name}}">
-                  <label>Название<input name="label" required maxlength="80" value="{{.Label}}"></label>
-                  <label class="inline-check"><input name="can_write" type="checkbox" {{if .CanWrite}}checked{{end}}> Редактирование и отправка</label>
-                  <div class="page-tools">
-                    <button class="button primary compact">Сохранить</button>
-                    <button class="button secondary danger compact" name="action" value="delete" formnovalidate data-confirm="Удалить роль?">Удалить</button>
-                  </div>
-                </form>
-              </details>
-              {{end}}
-            {{end}}
+      <section class="card">
+        <div class="card-heading"><h2>Доступные роли</h2></div>
+        <div class="admin-list">
+          {{range .Admin.Roles}}
+          <div class="admin-row">
+            <strong>{{.Label}}</strong> <code>{{.Name}}</code>
+            <p class="hint">{{if eq .Name "admin"}}Все возможности оператора и доступ к администрированию.{{else if .CanWrite}}Просмотр, редактирование и отправка рассылок.{{else}}Просмотр данных своей учётной записи.{{end}}</p>
           </div>
-        </section>
-        <section class="card">
-          <div class="card-heading"><h2>Новая роль</h2></div>
-          <form action="/admin/roles" method="post" class="form-section stack">
-            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
-            <label>Идентификатор<input name="name" placeholder="reviewer" required maxlength="40"></label>
-            <label>Название<input name="label" required maxlength="80"></label>
-            <label class="inline-check"><input name="can_write" type="checkbox"> Редактирование и отправка</label>
-            <button class="button primary">Сохранить роль</button>
-          </form>
-        </section>
-      </div>
+          {{end}}
+        </div>
+      </section>
       {{else if eq .Admin.Section "tokens"}}
-      {{if .Admin.Token}}
-      <div class="notice" role="status">
-        <label for="issued-token">Скопируйте токен сейчас. Он показывается один раз.</label>
-        <input id="issued-token" value="{{.Admin.Token}}" readonly spellcheck="false">
-      </div>
-      {{end}}
-      <div class="admin-grid">
-        <section class="card">
-          <div class="card-heading"><h2>Выданные токены</h2></div>
-          {{if .Admin.Tokens}}
-          <div class="admin-list">
-            {{range .Admin.Tokens}}
-            <div class="admin-row token-row">
-              <div><strong>{{.Name}}</strong><div><code>{{.Prefix}}…</code> · {{.Username}}</div><p class="hint">Действует до {{when .ExpiresAt}}{{if .RevokedAt}} · Отозван{{end}}</p></div>
-              {{if not .RevokedAt}}<form action="/admin/tokens/{{.ID}}/revoke" method="post">
-                <input type="hidden" name="csrf" value="{{$.User.CSRF}}">
-                <button class="button secondary danger compact" data-confirm="Отозвать API-токен?">Отозвать</button>
-              </form>{{end}}
-            </div>
-            {{end}}
-          </div>
-          {{else}}<p class="empty-state">Токенов пока нет.</p>{{end}}
-          {{template "pagination" .}}
-        </section>
-        <section class="card">
-          <div class="card-heading"><h2>Новый токен</h2></div>
-          <form action="/admin/tokens" method="post" class="form-section stack">
-            <input type="hidden" name="csrf" value="{{.User.CSRF}}">
-            <label>Логин владельца<input name="owner" required maxlength="63" value="{{.Admin.TokenOwner}}"></label>
-            <label>Название<input name="name" required maxlength="100" placeholder="Интеграция"></label>
-            <label>Срок действия в днях<input name="days" type="number" min="1" max="365" value="90" required></label>
-            <p class="hint">Токен наследует права владельца и обращается к его данным. Для внешней учётной записи требуется повторный вход каждые 12 часов.</p>
-            <button class="button primary">Создать токен</button>
-          </form>
-        </section>
-      </div>
+      {{template "api-tokens" .}}
       {{else if eq .Admin.Section "auth"}}
       <p class="hint auth-help">Для входа группа или claim пользователя должны совпасть с правилом. Применяется первое совпавшее правило. Идентификаторы ролей можно посмотреть в разделе «Роли».</p>
       {{if not .Admin.CanEncrypt}}<p class="notice">Для сохранения секретов задайте <code>ADMIN_SETTINGS_KEY</code> в окружении приложения.</p>{{end}}

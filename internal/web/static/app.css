@@ -185,6 +185,10 @@ button, select, summary { cursor: pointer; }
 .composer-grid, .split-grid { display: grid; align-items: start; gap: 1.25rem; }
 .composer-grid { grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr); }
 .split-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.token-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .6rem; padding: .8rem var(--panel-padding); overflow-wrap: anywhere; }
+.token-row + .token-row { border-top: 1px solid var(--line); }
+.token-row .hint { margin-bottom: 0; }
+.issued-token { margin-top: .45rem; font-family: ui-monospace, monospace; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; box-shadow: var(--shadow); }
 .card-heading, .card-footer {
   display: flex;

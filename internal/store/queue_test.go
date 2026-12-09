@@ -411,20 +411,16 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 				policyID = delivery.ID
 			}
 		}
-		declined, err := s.ResendDeliveries(ctx, account.ID, source, []int64{policyID}, uuid.New(), false)
-		if err != nil || declined.CampaignID != 0 || declined.UnconfirmedPolicy != 1 {
-			t.Fatalf("unconfirmed policy resend: %+v, %v", declined, err)
-		}
 		requestID := uuid.New()
-		if _, err := s.ResendDeliveries(ctx, account.ID+1, source, ids, uuid.New(), true); !errors.Is(err, ErrNotFound) {
+		if _, err := s.ResendDeliveries(ctx, account.ID+1, source, ids, uuid.New()); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("resend by different account: %v", err)
 		}
-		result, err := s.ResendDeliveries(ctx, account.ID, source, ids, requestID, true)
+		result, err := s.ResendDeliveries(ctx, account.ID, source, ids, requestID)
 		if err != nil || result.Queued != 2 || result.Skipped() != 3 || result.HardBounces != 1 || result.Unsubscribed != 1 || result.CampaignID == source {
 			t.Fatalf("resend outcome: %+v, %v", result, err)
 		}
 		for _, key := range []uuid.UUID{requestID, uuid.New()} {
-			replay, err := s.ResendDeliveries(ctx, account.ID, source, ids, key, true)
+			replay, err := s.ResendDeliveries(ctx, account.ID, source, ids, key)
 			if err != nil || (key == requestID && replay.CampaignID != result.CampaignID) || (key != requestID && replay.CampaignID != 0) {
 				t.Fatalf("duplicate resend: %+v, %v", replay, err)
 			}

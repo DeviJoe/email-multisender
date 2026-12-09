@@ -59,6 +59,7 @@ type page struct {
 	TrackingEnabled                 bool
 	User                            session
 	Admin                           adminPage
+	Tokens                          tokenPage
 	OIDCEnabled, LDAPEnabled        bool
 	Draft                           draft
 	SenderProfiles                  []store.SenderProfile
@@ -177,6 +178,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /senders/{id}/delete", a.authenticated(a.deleteSender))
 	mux.HandleFunc("GET /queue", a.authenticated(a.queue))
 	a.registerAdmin(mux)
+	a.registerTokens(mux, "/tokens", false)
+	a.registerTokens(mux, "/admin/tokens", true)
 	a.registerAPI(mux)
 	if a.MetricsEnabled {
 		a.metrics = newAppMetrics(a)

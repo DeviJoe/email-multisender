@@ -366,7 +366,7 @@ func (a *App) campaign(w http.ResponseWriter, r *http.Request, user session) {
 		}
 		result := store.ResendResult{
 			Queued: count("resent"), Unsubscribed: count("unsubscribed"), Complaints: count("complaints"),
-			HardBounces: count("hard_bounces"), UnconfirmedPolicy: count("unconfirmed"),
+			HardBounces: count("hard_bounces"),
 		}
 		result.Unavailable = max(0, count("skipped")-result.Skipped())
 		data.Notice = resendFeedback(result)

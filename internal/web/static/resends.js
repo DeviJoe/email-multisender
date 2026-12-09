@@ -10,7 +10,6 @@ if (resendDialog) {
   const clear = menu.querySelector("[data-clear-resend]");
   const count = menu.querySelector("[data-resend-count]");
   const resendForm = resendDialog.querySelector("form");
-  const confirmation = resendDialog.querySelector("[data-policy-confirmation]");
   const summary = resendDialog.querySelector("[data-resend-summary]");
   const feedback = resendDialog.querySelector("[data-resend-feedback]");
   const cancel = resendDialog.querySelector("[data-resend-cancel]");
@@ -18,11 +17,12 @@ if (resendDialog) {
   const filter = new URLSearchParams(location.search);
   const key = "ems-resend:" + JSON.stringify([resendForm.action, filter.get("status") || "", filter.get("address") || ""]);
   const limit = 10000;
-  let selected = new Map();
+  let selected = new Set();
 
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || "[]");
-    selected = new Map(saved.slice(0, limit).filter(([id]) => /^[1-9]\d*$/.test(id)));
+    const ids = saved.slice(0, limit).map(entry => Array.isArray(entry) ? entry[0] : entry);
+    selected = new Set(ids.filter(id => typeof id === "string" && /^[1-9]\d*$/.test(id)));
   } catch {
     // Selections still work within a page when browser storage is unavailable.
   }
@@ -49,7 +49,7 @@ if (resendDialog) {
 
   function selectRecipient(checkbox, checked) {
     if (!checked) selected.delete(checkbox.value);
-    else if (selected.size < limit) selected.set(checkbox.value, checkbox.dataset.policyRejection === "true");
+    else if (selected.size < limit) selected.add(checkbox.value);
   }
 
   for (const checkbox of checkboxes) {
@@ -70,8 +70,6 @@ if (resendDialog) {
   start.addEventListener("click", () => {
     menu.open = false;
     summary.textContent = "Выбрано — " + selected.size + ". Письма будут поставлены в отдельную очередь переотправки.";
-    confirmation.hidden = ![...selected.values()].includes(true);
-    resendForm.elements.confirm_policy.checked = false;
     feedback.hidden = true;
     resendDialog.showModal();
   });
@@ -86,7 +84,7 @@ if (resendDialog) {
     feedback.hidden = true;
     try {
       const body = new URLSearchParams(new FormData(resendForm));
-      for (const id of selected.keys()) body.append("delivery_id", id);
+      for (const id of selected) body.append("delivery_id", id);
       const response = await fetch(resendForm.action, {method: "POST", body});
       if (!response.ok || response.redirected) throw await responseError(response);
       const result = await response.json();

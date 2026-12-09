@@ -24,19 +24,15 @@ func (d Delivery) CanResend() bool {
 	return !d.Resent && d.CorrectedTo == "" && canCorrectStatus(d.Status)
 }
 
-func (d Delivery) PolicyRejection() bool {
-	return d.Status == "bounced" && IsDeliveryPolicyRejection(d.Detail)
-}
-
 type ResendResult struct {
-	CampaignID                     int64
-	Queued, Unavailable            int
-	Unsubscribed, Complaints       int
-	HardBounces, UnconfirmedPolicy int
+	CampaignID               int64
+	Queued, Unavailable      int
+	Unsubscribed, Complaints int
+	HardBounces              int
 }
 
 func (r ResendResult) Skipped() int {
-	return r.Unavailable + r.Unsubscribed + r.Complaints + r.HardBounces + r.UnconfirmedPolicy
+	return r.Unavailable + r.Unsubscribed + r.Complaints + r.HardBounces
 }
 
 type resendRecipient struct {
@@ -45,7 +41,7 @@ type resendRecipient struct {
 	Used, SameBounceEvent                bool
 }
 
-func (s Store) ResendDeliveries(ctx context.Context, owner, campaign int64, ids []int64, requestID uuid.UUID, confirmPolicy bool) (ResendResult, error) {
+func (s Store) ResendDeliveries(ctx context.Context, owner, campaign int64, ids []int64, requestID uuid.UUID) (ResendResult, error) {
 	var result ResendResult
 	if len(ids) == 0 || len(ids) > MaxResendRecipients {
 		return result, ErrInvalidRecipients
@@ -109,8 +105,6 @@ func (s Store) ResendDeliveries(ctx context.Context, owner, campaign int64, ids 
 			result.Complaints++
 		case recipient.Suppression == HardBounce && (!policy || !recipient.SameBounceEvent):
 			result.HardBounces++
-		case policy && !confirmPolicy:
-			result.UnconfirmedPolicy++
 		case recipient.Suppression == HardBounce:
 			legacyPolicy = append(legacyPolicy, recipient)
 			addresses = append(addresses, recipient.Address)
