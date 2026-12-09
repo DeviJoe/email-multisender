@@ -484,6 +484,12 @@ tbody tr:hover { background: var(--surface-soft); }
 .correction-dialog::backdrop { background: var(--overlay); }
 .correction-dialog .hint { overflow-wrap: anywhere; }
 .correction-dialog .card-footer { margin: 0; }
+.delivery-selection { width: 3rem; text-align: center; }
+.delivery-selection input { margin: .2rem 0 0; }
+.campaign-action-menu { position: relative; }
+.campaign-action-menu > summary::-webkit-details-marker { display: none; }
+.campaign-action-options { position: absolute; z-index: 3; inset-inline-end: 0; display: grid; min-width: 10rem; padding: .3rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); box-shadow: var(--shadow-raised); }
+.campaign-action-options > button { justify-content: flex-start; }
 .nowrap { white-space: nowrap; }
 .empty-state { color: var(--muted); padding: 1.35rem var(--panel-padding); }
 

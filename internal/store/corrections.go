@@ -10,6 +10,7 @@ import (
 var (
 	ErrCannotCorrectDelivery = errors.New("можно исправить адрес только у неудавшейся доставки действующей рассылки")
 	ErrAlreadyCorrected      = errors.New("адрес этой доставки уже исправлен")
+	ErrAlreadyResent         = errors.New("это письмо уже поставлено на переотправку")
 	ErrDuplicateRecipient    = errors.New("этот адрес уже есть в рассылке")
 	ErrSuppressedRecipient   = errors.New("этот адрес исключён из рассылок из-за отписки, жалобы или постоянной ошибки доставки")
 )
@@ -17,7 +18,7 @@ var (
 func canCorrectStatus(status string) bool { return status == "failed" || status == "bounced" }
 
 func (d Delivery) CanCorrect() bool {
-	return d.QueueState != "cancelled" && d.CorrectedTo == "" && canCorrectStatus(d.Status)
+	return d.QueueState != "cancelled" && d.CanResend()
 }
 
 type DeliveryCorrection struct {
@@ -38,16 +39,17 @@ func (s Store) CorrectDelivery(ctx context.Context, owner, campaign, original in
 	}
 
 	var status, queueState, replacementAddress string
-	var blind, suppressed bool
+	var blind, suppressed, resent bool
 	err = tx.QueryRow(ctx, `
 		SELECT d.status, d.blind_copy, c.queue_state, c.archived_at IS NOT NULL,
 			coalesce(replacement.id, 0), coalesce(replacement.address, ''),
-			EXISTS (SELECT 1 FROM recipient_suppressions WHERE owner_id = c.owner_id AND address = $4)
+			EXISTS (SELECT 1 FROM recipient_suppressions WHERE owner_id = c.owner_id AND address = $4),
+			EXISTS (SELECT 1 FROM delivery_resends WHERE delivery_id = d.id)
 		FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id
 		LEFT JOIN delivery_corrections link ON link.original_id = d.id
 		LEFT JOIN deliveries replacement ON replacement.id = link.replacement_id
 		WHERE c.owner_id = $1 AND c.id = $2 AND d.id = $3`, owner, campaign, original, address).
-		Scan(&status, &blind, &queueState, &correction.Restored, &correction.ID, &replacementAddress, &suppressed)
+		Scan(&status, &blind, &queueState, &correction.Restored, &correction.ID, &replacementAddress, &suppressed, &resent)
 	if err != nil {
 		return DeliveryCorrection{}, err
 	}
@@ -58,6 +60,8 @@ func (s Store) CorrectDelivery(ctx context.Context, owner, campaign, original in
 		return correction, nil
 	case correction.ID != 0:
 		return DeliveryCorrection{}, ErrAlreadyCorrected
+	case resent:
+		return DeliveryCorrection{}, ErrAlreadyResent
 	case queueState == "cancelled" || !canCorrectStatus(status):
 		return DeliveryCorrection{}, ErrCannotCorrectDelivery
 	case suppressed:

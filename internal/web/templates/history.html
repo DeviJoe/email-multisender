@@ -12,7 +12,7 @@
     <table>
       <thead><tr><th scope="col">Тема</th><th scope="col">Поставлено в очередь</th><th scope="col">Адресов</th><th scope="col">Принято Postbox</th><th scope="col">Доставлено</th><th scope="col">Не отправлено / не доставлено</th></tr></thead>
       <tbody>{{range .Campaigns}}<tr>
-        <th scope="row"><a href="/campaigns/{{.ID}}">{{.Subject}}</a>{{if .TestMessage}} <span class="badge">Тестовое письмо</span>{{end}}{{if eq .Mode "test"}} <span class="badge test">Тест</span>{{end}}</th>
+        <th scope="row"><a href="/campaigns/{{.ID}}">{{.Subject}}</a>{{if .Resend}} <span class="badge">Переотправка</span>{{end}}{{if .TestMessage}} <span class="badge">Тестовое письмо</span>{{end}}{{if eq .Mode "test"}} <span class="badge test">Тест</span>{{end}}</th>
         <td class="nowrap">{{when .CreatedAt}}</td><td>{{.Total}}</td><td>{{if eq .Mode "test"}}—{{else}}{{.Sent}}{{end}}</td>
         <td>{{.Delivered}}</td><td>{{.Failed}} / {{.Bounced}}</td>
       </tr>{{end}}</tbody>

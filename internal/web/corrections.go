@@ -27,7 +27,7 @@ func (a *App) correctDelivery(w http.ResponseWriter, r *http.Request, user sessi
 	}
 	correction, err := a.Store.CorrectDelivery(r.Context(), user.ID, campaign, original, parsed[0])
 	switch {
-	case errors.Is(err, store.ErrCannotCorrectDelivery), errors.Is(err, store.ErrAlreadyCorrected),
+	case errors.Is(err, store.ErrCannotCorrectDelivery), errors.Is(err, store.ErrAlreadyCorrected), errors.Is(err, store.ErrAlreadyResent),
 		errors.Is(err, store.ErrDuplicateRecipient), errors.Is(err, store.ErrSuppressedRecipient):
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

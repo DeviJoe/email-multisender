@@ -1,5 +1,9 @@
 {{define "deliveries"}}
+{{$canSelect := and .User.CanWrite (eq .Page "campaign")}}
 {{if eq .Page "campaign"}}
+  {{if .Campaign.Resend}}
+  <div class="campaign-flags"><span class="badge">Переотправка</span>{{if .Campaign.SourceCampaignID}}<a href="/campaigns/{{.Campaign.SourceCampaignID}}">Исходная рассылка</a>{{end}}</div>
+  {{end}}
   {{if or .Campaign.TestMessage (.Campaign.ScheduledAt.After .Campaign.CreatedAt) (ne .Campaign.QueueState "active")}}
   <div class="campaign-flags">
     {{if .Campaign.TestMessage}}<span class="badge test">Тестовое письмо</span>{{end}}
@@ -62,6 +66,15 @@
     <a class="button secondary compact" href="/campaigns/{{.Campaign.ID}}/report.csv?errors=1">Ошибки CSV</a>
     {{end}}
     <a class="button secondary compact" href="{{if eq .Page "queue"}}/queue{{else}}/campaigns/{{.Campaign.ID}}{{end}}?status={{.Status}}&amp;address={{.Search}}">Обновить</a>
+    {{if $canSelect}}
+    <details class="campaign-action-menu" id="resend-actions" hidden>
+      <summary class="button secondary compact">Действие <span data-resend-count aria-live="polite"></span></summary>
+      <div class="campaign-action-options">
+        <button type="button" class="button quiet compact" data-start-resend disabled>Переотправить</button>
+        <button type="button" class="button quiet compact" data-clear-resend disabled>Снять выделение</button>
+      </div>
+    </details>
+    {{end}}
     </div>
   </div>
   <form class="filters" method="get" action="{{if eq .Page "queue"}}/queue{{else}}/campaigns/{{.Campaign.ID}}{{end}}">
@@ -89,13 +102,18 @@
   {{if .Deliveries}}
   <div class="table-wrap" role="region" aria-label="Таблица получателей" tabindex="0">
     <table>
-      <thead><tr>{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
+      <thead><tr>{{if $canSelect}}<th scope="col" class="delivery-selection"><input type="checkbox" data-resend-all aria-label="Выбрать доступных получателей на странице" disabled></th>{{end}}{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
       <tbody>{{range .Deliveries}}<tr id="delivery-{{.ID}}">
+        {{if $canSelect}}
+        <td class="delivery-selection">{{if .CanResend}}<input type="checkbox" value="{{.ID}}" data-resend-recipient data-policy-rejection="{{.PolicyRejection}}" aria-label="Выбрать {{.Address}}" disabled>{{end}}</td>
+        {{end}}
         {{if eq $.Page "queue"}}<td><a href="/campaigns/{{.CampaignID}}">{{.Subject}}</a></td>{{end}}
         <th scope="row">{{.Address}}
           {{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}
           {{if .CorrectedFrom}}<small class="row-hint">Вместо {{.CorrectedFrom}}</small>{{end}}
           {{if .CorrectedTo}}<small class="row-hint">Исправлен на {{.CorrectedTo}}</small>{{end}}
+          {{if .ResentIn}}<small class="row-hint"><a href="/campaigns/{{.ResentIn}}">Переотправка №{{.ResentIn}}</a></small>
+          {{else if .Resent}}<small class="row-hint">Поставлено на переотправку</small>{{end}}
         </th>
         <td>
           <span class="badge state-{{.Status}}">{{if and (eq $.Campaign.Mode "test") (eq .Status "accepted")}}Обработано в тесте{{else}}{{deliveryStatus .Status .QueueState}}{{end}}</span>
@@ -128,6 +146,22 @@
     <div class="card-footer campaign-actions">
       <button type="submit" class="button primary compact">Поставить в очередь</button>
       <button type="button" class="button secondary compact" data-correction-cancel>Отмена</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="resend-dialog" class="card correction-dialog" aria-labelledby="resend-title">
+  <div class="card-heading"><h2 id="resend-title">Переотправить выбранные письма</h2></div>
+  <form method="post" action="/campaigns/{{.Campaign.ID}}/resend">
+    <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+    <input type="hidden" name="request_id" value="{{.ResendRequestID}}">
+    <div class="form-section stack">
+      <p data-resend-summary></p>
+      <label data-policy-confirmation class="inline-check" hidden><input type="checkbox" name="confirm_policy" value="1"> Почтовый сервис снял блокировку</label>
+      <p class="hint" data-resend-feedback role="status" hidden></p>
+    </div>
+    <div class="card-footer campaign-actions">
+      <button type="submit" class="button primary compact">Поставить в очередь</button>
+      <button type="button" class="button secondary compact" data-resend-cancel>Отмена</button>
     </div>
   </form>
 </dialog>

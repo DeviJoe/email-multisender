@@ -14,6 +14,7 @@
   <script defer src="/static/emoji-picker.js"></script>
   {{end}}
   <script defer src="/static/app.js"></script>
+  {{if eq .Page "campaign"}}<script defer src="/static/resends.js"></script>{{end}}
 </head>
 <body>
 {{if eq .Page "unsubscribe" "unsubscribe_done"}}

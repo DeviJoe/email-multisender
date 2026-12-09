@@ -295,7 +295,7 @@ func parseEvent(data []byte) ([]store.Event, error) {
 				detail = n.Bounce.BounceSubType
 			}
 			reason := ""
-			if strings.EqualFold(n.Bounce.BounceType, "Permanent") {
+			if strings.EqualFold(n.Bounce.BounceType, "Permanent") && !store.IsDeliveryPolicyRejection(detail) {
 				reason = store.HardBounce
 			}
 			add("bounced", recipient.EmailAddress, detail, reason, n.Bounce.Timestamp)

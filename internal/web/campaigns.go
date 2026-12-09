@@ -358,6 +358,22 @@ func (a *App) campaign(w http.ResponseWriter, r *http.Request, user session) {
 	if data.Notice != "" && r.URL.Query().Get("restored") == "1" {
 		data.Notice += " Рассылка восстановлена из архива."
 	}
+	if item.Resend && r.URL.Query().Has("resent") {
+		query := r.URL.Query()
+		count := func(key string) int {
+			value, _ := strconv.Atoi(query.Get(key))
+			return min(max(0, value), store.MaxResendRecipients)
+		}
+		result := store.ResendResult{
+			Queued: count("resent"), Unsubscribed: count("unsubscribed"), Complaints: count("complaints"),
+			HardBounces: count("hard_bounces"), UnconfirmedPolicy: count("unconfirmed"),
+		}
+		result.Unavailable = max(0, count("skipped")-result.Skipped())
+		data.Notice = resendFeedback(result)
+	}
+	if user.CanWrite {
+		data.ResendRequestID = uuid.NewString()
+	}
 	a.showDeliveries(w, r, data, id)
 }
 

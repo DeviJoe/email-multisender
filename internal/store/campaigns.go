@@ -135,6 +135,8 @@ type Counts struct {
 type CampaignSummary struct {
 	Campaign
 	Counts
+	Resend           bool
+	SourceCampaignID int64
 }
 
 const countColumns = `COALESCE(sum(d.amount), 0),
@@ -160,11 +162,13 @@ func (c *Counts) scan() []any {
 func (s Store) Campaigns(ctx context.Context, owner int64, page IDPage, archived bool) ([]CampaignSummary, error) {
 	cursor, boundary, order := page.Descending()
 	rows, err := s.DB.Query(ctx, `
-		SELECT c.id, c.subject, c.mode, c.created_at, c.test_message, stats.*
+		SELECT c.id, c.subject, c.mode, c.created_at, c.test_message,
+			r.campaign_id IS NOT NULL, coalesce(r.source_campaign_id, 0), stats.*
 		FROM (
 			SELECT id, subject, mode, created_at, test_message FROM campaigns WHERE owner_id = $1
 				AND (archived_at IS NOT NULL) = $4 AND id`+boundary+`$2 ORDER BY id`+order+`LIMIT $3
 		) c
+		LEFT JOIN campaign_resends r ON r.campaign_id = c.id
 		CROSS JOIN LATERAL (SELECT `+countColumns+` FROM campaign_delivery_counts d WHERE d.campaign_id = c.id) stats
 		ORDER BY c.id`+order, owner, cursor, PageSize+1, archived)
 	if err != nil {
@@ -172,7 +176,8 @@ func (s Store) Campaigns(ctx context.Context, owner int64, page IDPage, archived
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CampaignSummary, error) {
 		var item CampaignSummary
-		err := row.Scan(append([]any{&item.ID, &item.Subject, &item.Mode, &item.CreatedAt, &item.TestMessage}, item.Counts.scan()...)...)
+		err := row.Scan(append([]any{&item.ID, &item.Subject, &item.Mode, &item.CreatedAt, &item.TestMessage,
+			&item.Resend, &item.SourceCampaignID}, item.Counts.scan()...)...)
 		return item, err
 	})
 }
@@ -181,12 +186,15 @@ func (s Store) Campaign(ctx context.Context, owner, id int64) (CampaignSummary, 
 	var item CampaignSummary
 	err := s.DB.QueryRow(ctx, `
 		SELECT c.id, c.sender_address, c.sender_name, c.gateway, c.mode, c.subject, c.created_at,
-			c.scheduled_at, c.queue_state, c.newsletter, c.test_message, c.archived_at IS NOT NULL, stats.*
+			c.scheduled_at, c.queue_state, c.newsletter, c.test_message, c.archived_at IS NOT NULL,
+			r.campaign_id IS NOT NULL, coalesce(r.source_campaign_id, 0), stats.*
 		FROM campaigns c
+		LEFT JOIN campaign_resends r ON r.campaign_id = c.id
 		CROSS JOIN LATERAL (SELECT `+countColumns+` FROM campaign_delivery_counts d WHERE d.campaign_id = c.id) stats
 		WHERE c.owner_id = $1 AND c.id = $2`, owner, id).
 		Scan(append([]any{&item.ID, &item.SenderAddress, &item.SenderName, &item.Gateway, &item.Mode, &item.Subject, &item.CreatedAt,
-			&item.ScheduledAt, &item.QueueState, &item.Newsletter, &item.TestMessage, &item.Archived},
+			&item.ScheduledAt, &item.QueueState, &item.Newsletter, &item.TestMessage, &item.Archived,
+			&item.Resend, &item.SourceCampaignID},
 			item.Counts.scan()...)...)
 	return item, err
 }
@@ -195,6 +203,8 @@ type Delivery struct {
 	ID, CampaignID             int64
 	Subject, Address           string
 	CorrectedFrom, CorrectedTo string
+	ResentIn                   int64
+	Resent                     bool
 	Status, Detail             string
 	Exclusion, QueueState      string
 	BlindCopy                  bool
@@ -209,13 +219,15 @@ type DeliveryPage struct {
 
 const deliveryColumns = `d.id, c.id, c.subject, d.address, d.status, d.detail, d.exclusion_reason,
 	c.queue_state, d.blind_copy, d.attempts, d.ready_at, d.updated_at,
-	coalesce(original.address, ''), coalesce(replacement.address, '')`
+	coalesce(original.address, ''), coalesce(replacement.address, ''),
+	resend.delivery_id IS NOT NULL, coalesce(resend.campaign_id, 0)`
 
 const deliveryRelations = `deliveries d JOIN campaigns c ON c.id = d.campaign_id
 	LEFT JOIN delivery_corrections outgoing_link ON outgoing_link.original_id = d.id
 	LEFT JOIN deliveries replacement ON replacement.id = outgoing_link.replacement_id
 	LEFT JOIN delivery_corrections incoming_link ON incoming_link.replacement_id = d.id
-	LEFT JOIN deliveries original ON original.id = incoming_link.original_id`
+	LEFT JOIN deliveries original ON original.id = incoming_link.original_id
+	LEFT JOIN delivery_resends resend ON resend.delivery_id = d.id`
 
 func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page DeliveryPage, status, address string) ([]Delivery, error) {
 	order, boundary := " ASC ", " > "
@@ -246,7 +258,8 @@ func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page Deliv
 func scanDelivery(row pgx.CollectableRow) (Delivery, error) {
 	var d Delivery
 	err := row.Scan(&d.ID, &d.CampaignID, &d.Subject, &d.Address, &d.Status, &d.Detail, &d.Exclusion, &d.QueueState,
-		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt, &d.CorrectedFrom, &d.CorrectedTo)
+		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt, &d.CorrectedFrom, &d.CorrectedTo,
+		&d.Resent, &d.ResentIn)
 	return d, err
 }
 

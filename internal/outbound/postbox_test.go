@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
+	"github.com/google/uuid"
 )
 
 func TestPostboxRawBlindCopy(t *testing.T) {
@@ -210,6 +210,7 @@ func TestPostboxSuppressionEvents(t *testing.T) {
 		{"Complaint", `"complaint":{"complainedRecipients":[{"emailAddress":"Reader@example.net"}]}`, "", store.Complaint},
 		{"Subscription", `"subscription":{"source":"UnsubscribeHeader"}`, "", store.Unsubscribed},
 		{"Bounce", `"bounce":{"bounceType":"Permanent","bouncedRecipients":[{"emailAddress":"reader@example.net","status":"5.1.1"}]}`, "bounced", store.HardBounce},
+		{"Bounce", `"bounce":{"bounceType":"Permanent","bouncedRecipients":[{"emailAddress":"reader@example.net","status":"5.7.1"}]}`, "bounced", ""},
 		{"DeliveryDelay", `"deliveryDelay":{"delayedRecipients":[{"emailAddress":"reader@example.net","status":"4.2.2"}]}`, "delayed", ""},
 	} {
 		t.Run(test.event, func(t *testing.T) {

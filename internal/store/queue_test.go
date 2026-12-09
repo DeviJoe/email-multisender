@@ -368,4 +368,81 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 			t.Fatalf("could not delete a campaign with corrections: %v", err)
 		}
 	})
+
+	t.Run("resending selected recipients after policy rejection", func(t *testing.T) {
+		image := Image{ID: uuid.New(), Name: "banner.png", MediaType: "image/png", Bytes: []byte("fixture")}
+		if err := s.SaveImage(ctx, account.ID, image); err != nil {
+			t.Fatal(err)
+		}
+		source, err := s.Enqueue(ctx, account.ID, CampaignInput{
+			Campaign: Campaign{SenderAddress: "mail@example.invalid", Subject: "Исходное письмо", HTML: "<p>Привет</p>",
+				Mode: "postbox", Gateway: GatewayKotz1k, Newsletter: true},
+			RequestID: uuid.New(), Images: []uuid.UUID{image.ID}, Bcc: []string{"policy@example.invalid"},
+			To: []string{"plain@example.invalid", "missing@example.invalid", "optout@example.invalid", "sent@example.invalid"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.DB.Exec(ctx, `
+			UPDATE deliveries SET status = CASE split_part(address, '@', 1)
+			    WHEN 'plain' THEN 'failed' WHEN 'sent' THEN 'delivered' ELSE 'bounced' END,
+			  detail = CASE split_part(address, '@', 1)
+			    WHEN 'policy' THEN 'spam message rejected. Please visit https://help.mail.ru/notspam-support/id?c=qa'
+			    WHEN 'missing' THEN '5.1.1 user unknown' ELSE '' END WHERE campaign_id = $1`, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.DB.Exec(ctx, `
+			INSERT INTO recipient_suppressions (owner_id, address, reason, created_at)
+			SELECT $1, address, CASE WHEN address LIKE 'optout@%' THEN 'unsubscribed' ELSE 'hard_bounce' END, updated_at
+			FROM deliveries WHERE campaign_id = $2 AND status = 'bounced'`, account.ID, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deliveries, err := s.DeliveryReport(ctx, account.ID, source, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		var policyID int64
+		for _, delivery := range deliveries {
+			ids = append(ids, delivery.ID)
+			if delivery.Address == "policy@example.invalid" {
+				policyID = delivery.ID
+			}
+		}
+		declined, err := s.ResendDeliveries(ctx, account.ID, source, []int64{policyID}, uuid.New(), false)
+		if err != nil || declined.CampaignID != 0 || declined.UnconfirmedPolicy != 1 {
+			t.Fatalf("unconfirmed policy resend: %+v, %v", declined, err)
+		}
+		requestID := uuid.New()
+		if _, err := s.ResendDeliveries(ctx, account.ID+1, source, ids, uuid.New(), true); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("resend by different account: %v", err)
+		}
+		result, err := s.ResendDeliveries(ctx, account.ID, source, ids, requestID, true)
+		if err != nil || result.Queued != 2 || result.Skipped() != 3 || result.HardBounces != 1 || result.Unsubscribed != 1 || result.CampaignID == source {
+			t.Fatalf("resend outcome: %+v, %v", result, err)
+		}
+		for _, key := range []uuid.UUID{requestID, uuid.New()} {
+			replay, err := s.ResendDeliveries(ctx, account.ID, source, ids, key, true)
+			if err != nil || (key == requestID && replay.CampaignID != result.CampaignID) || (key != requestID && replay.CampaignID != 0) {
+				t.Fatalf("duplicate resend: %+v, %v", replay, err)
+			}
+		}
+		retried, err := s.DeliveryReport(ctx, account.ID, result.CampaignID, false)
+		if err != nil || len(retried) != 2 || retried[0].Address != "plain@example.invalid" ||
+			retried[1].Address != "policy@example.invalid" || !retried[1].BlindCopy || retried[1].Status != "queued" {
+			t.Fatalf("queued replacements: %+v, %v", retried, err)
+		}
+		meta, err := s.Campaign(ctx, account.ID, result.CampaignID)
+		if err != nil || !meta.Resend || meta.SourceCampaignID != source || !meta.Newsletter || meta.Gateway != GatewayKotz1k {
+			t.Fatalf("resend metadata: %+v, %v", meta, err)
+		}
+		if images, err := s.CampaignImages(ctx, result.CampaignID); err != nil || len(images) != 1 || images[0].ID != image.ID {
+			t.Fatalf("resend images: %+v, %v", images, err)
+		}
+		if _, err := s.CorrectDelivery(ctx, account.ID, source, policyID, "corrected@example.invalid"); !errors.Is(err, ErrAlreadyResent) {
+			t.Fatalf("resent source could be corrected again: %v", err)
+		}
+	})
 }
