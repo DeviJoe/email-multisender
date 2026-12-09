@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -151,6 +152,9 @@ func (s Store) Unsubscribe(ctx context.Context, token uuid.UUID) error {
 		return err
 	}
 	if err := suppress(ctx, tx, owner, address, Unsubscribed); err != nil {
+		return err
+	}
+	if err := recordActivity(ctx, tx, []Event{{Kind: "unsubscribe", CorrelationID: token, At: time.Now()}}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

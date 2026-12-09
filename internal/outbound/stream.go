@@ -2,10 +2,12 @@ package outbound
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -218,6 +220,7 @@ type eventRecipient struct {
 }
 
 type notification struct {
+	EventID   string
 	EventType string
 	Mail      struct {
 		MessageID string
@@ -244,6 +247,14 @@ type notification struct {
 		ComplainedRecipients []eventRecipient
 	}
 	Subscription struct{ Timestamp time.Time }
+	Open         struct {
+		Timestamp time.Time
+		UserAgent string
+	}
+	Click struct {
+		Timestamp      time.Time
+		URL, UserAgent string
+	}
 }
 
 func parseEvent(data []byte) ([]store.Event, error) {
@@ -267,7 +278,11 @@ func parseEvent(data []byte) ([]store.Event, error) {
 		}
 	}
 	var events []store.Event
-	add := func(status, address, detail, suppression string, at time.Time) {
+	key := n.EventID
+	if key == "" {
+		key = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	add := func(kind, status, address, detail, suppression string, at time.Time) {
 		if at.IsZero() {
 			at = n.Mail.Timestamp
 		}
@@ -275,18 +290,19 @@ func parseEvent(data []byte) ([]store.Event, error) {
 		events = append(events, store.Event{
 			CorrelationID: id, ProviderID: n.Mail.MessageID, Status: status,
 			Address: strings.ToLower(address), Detail: fmt.Sprintf("%.500s", detail), Suppression: suppression, At: at,
+			Kind: kind, Key: key,
 		})
 	}
 	switch n.EventType {
 	case "Send":
-		add("accepted", "", "", "", n.Mail.Timestamp)
+		add("accepted", "accepted", "", "", "", n.Mail.Timestamp)
 	case "Delivery":
 		for _, address := range n.Delivery.Recipients {
-			add("delivered", address, "", "", n.Delivery.Timestamp)
+			add("delivered", "delivered", address, "", "", n.Delivery.Timestamp)
 		}
 	case "DeliveryDelay":
 		for _, recipient := range n.DeliveryDelay.DelayedRecipients {
-			add("delayed", recipient.EmailAddress, recipient.Status+" "+recipient.DiagnosticCode, "", n.DeliveryDelay.Timestamp)
+			add("delayed", "delayed", recipient.EmailAddress, recipient.Status+" "+recipient.DiagnosticCode, "", n.DeliveryDelay.Timestamp)
 		}
 	case "Bounce":
 		for _, recipient := range n.Bounce.BouncedRecipients {
@@ -298,20 +314,61 @@ func parseEvent(data []byte) ([]store.Event, error) {
 			if strings.EqualFold(n.Bounce.BounceType, "Permanent") && !store.IsDeliveryPolicyRejection(detail) {
 				reason = store.HardBounce
 			}
-			add("bounced", recipient.EmailAddress, detail, reason, n.Bounce.Timestamp)
+			add("bounced", "bounced", recipient.EmailAddress, detail, reason, n.Bounce.Timestamp)
 		}
 	case "Rendering Failure":
-		add("failed", "", n.Failure.ErrorMessage, "", n.Mail.Timestamp)
+		add("failed", "failed", "", n.Failure.ErrorMessage, "", n.Mail.Timestamp)
 	case "Complaint":
 		if len(n.Complaint.ComplainedRecipients) == 0 {
-			add("", "", "", store.Complaint, n.Complaint.Timestamp)
+			add("complaint", "", "", "", store.Complaint, n.Complaint.Timestamp)
 		}
 		for _, recipient := range n.Complaint.ComplainedRecipients {
-			add("", recipient.EmailAddress, "", store.Complaint, n.Complaint.Timestamp)
+			add("complaint", "", recipient.EmailAddress, "", store.Complaint, n.Complaint.Timestamp)
 		}
 	case "Subscription":
 		// The message has exactly one recipient, resolved by its provider ID or tag.
-		add("", "", "", store.Unsubscribed, n.Subscription.Timestamp)
+		add("unsubscribe", "", "", "", store.Unsubscribed, n.Subscription.Timestamp)
+	case "Open":
+		add("open", "", "", "", "", n.Open.Timestamp)
+		events[0].Device = activityDevice(n.Open.UserAgent)
+	case "Click":
+		add("click", "", "", "", "", n.Click.Timestamp)
+		events[0].Device = activityDevice(n.Click.UserAgent)
+		events[0].Link = activityLink(n.Click.URL)
 	}
 	return events, nil
+}
+
+func activityDevice(userAgent string) string {
+	agent := strings.ToLower(userAgent)
+	switch {
+	case strings.Contains(agent, "proxy"), strings.Contains(agent, "bot"), strings.Contains(agent, "scanner"), strings.Contains(agent, "prefetch"):
+		return "proxy"
+	case strings.Contains(agent, "ipad"), strings.Contains(agent, "tablet"), strings.Contains(agent, "android") && !strings.Contains(agent, "mobile"):
+		return "tablet"
+	case strings.Contains(agent, "iphone"), strings.Contains(agent, "android"), strings.Contains(agent, "mobile"):
+		return "mobile"
+	case strings.Contains(agent, "windows"), strings.Contains(agent, "macintosh"), strings.Contains(agent, "x11"):
+		return "desktop"
+	default:
+		return "unknown"
+	}
+}
+
+func activityLink(raw string) string {
+	if len(raw) > 4000 {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	if token, ok := strings.CutPrefix(u.Path, "/unsubscribe/"); ok {
+		if _, err := uuid.Parse(token); err == nil {
+			// Group our unsubscribe links without retaining their per-recipient tokens.
+			return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/unsubscribe"}).String()
+		}
+	}
+	u.User = nil
+	return u.String()
 }

@@ -1,0 +1,126 @@
+{{define "statistics"}}
+{{$s := .Statistics}}
+{{if $s.Campaign.ID}}
+<p class="statistics-subtitle"><a href="/statistics">Все рассылки</a> <span aria-hidden="true">/</span> <a href="/campaigns/{{$s.Campaign.ID}}">{{$s.Campaign.Subject}}</a> <span>· {{gatewayName $s.Campaign.Gateway}}</span></p>
+{{end}}
+<form class="card statistics-filters" method="get" action="{{$s.Path}}">
+  <label>С даты<input name="from" type="date" value="{{$s.From}}" required></label>
+  <label>По дату<input name="to" type="date" value="{{$s.To}}" required></label>
+  {{if not $s.Campaign.ID}}
+  <label>Шлюз<select name="gateway">
+    <option value="">Все шлюзы</option>
+    <option value="devijoe" {{if eq $s.Gateway "devijoe"}}selected{{end}}>{{gatewayName "devijoe"}}</option>
+    <option value="kotz1k" {{if eq $s.Gateway "kotz1k"}}selected{{end}}>{{gatewayName "kotz1k"}}</option>
+  </select></label>
+  {{end}}
+  <button class="button secondary" type="submit">Применить</button>
+</form>
+{{if not .Error}}
+<p class="hint statistics-scope">{{if $s.Campaign.ID}}Показатели относятся ко всей рассылке. Даты ограничивают графики.{{else}}Показатели по рассылкам, созданным за выбранный период. Графики учитывают время события.{{end}}</p>
+<div class="statistics-metrics">
+  {{range $s.Metrics}}
+  <section class="card statistics-metric">
+    <h2>{{.Label}}</h2>
+    <p class="statistics-value">{{.Value}}</p>
+    <p class="hint">{{.Note}}</p>
+  </section>
+  {{end}}
+</div>
+<p class="hint statistics-scope">Уникальная реакция считается один раз на письмо. Автоматические загрузки и проверки ссылок могут влиять на открытия и переходы.</p>
+<div class="statistics-plots">
+  {{range $s.Plots}}{{template "statistics-plot" .}}{{end}}
+</div>
+<div class="statistics-breakdowns">
+  <details class="card statistics-details">
+    <summary>Статусы и исключения</summary>
+    <dl>{{range $s.Statuses}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
+  </details>
+  {{if and $s.Campaign.ID $s.Devices}}
+  <details class="card statistics-details" open>
+    <summary>Устройства по данным почтовых клиентов</summary>
+    <div class="table-wrap">
+      <table class="statistics-table"><thead><tr><th>Устройство</th><th>Открытия</th><th>Переходы</th></tr></thead>
+      <tbody>{{range $s.Devices}}<tr><th scope="row">{{statisticsDevice .Name}}</th><td>{{.Opened}}</td><td>{{.Clicked}}</td></tr>{{end}}</tbody></table>
+    </div>
+  </details>
+  {{end}}
+</div>
+{{if not $s.Campaign.ID}}
+<section class="card">
+  <div class="card-heading"><h2>Рассылки за период <span class="statistics-total">{{$s.Summary.Campaigns}}</span></h2></div>
+  {{if $s.Campaigns}}
+  <div class="table-wrap">
+    <table class="statistics-table">
+      <thead><tr><th>Рассылка</th><th>Принято</th><th>Доставлено</th><th>Открыли</th><th>Перешли</th><th>Отписались</th><th>Жалобы</th></tr></thead>
+      <tbody>{{range $s.Campaigns}}
+        <tr>
+          <th scope="row"><a href="/statistics/{{.ID}}?from={{$s.From}}&amp;to={{$s.To}}">{{.Subject}}</a><small>{{when .CreatedAt}} · {{gatewayName .Gateway}}</small></th>
+          <td>{{.Sent}}</td><td>{{.Delivered}} <small>{{statisticsRate .Delivered .Sent}}</small></td>
+          <td>{{.Opened}} <small>{{statisticsRate .Opened .Delivered}}</small></td><td>{{.Clicked}} <small>{{statisticsRate .Clicked .Delivered}}</small></td>
+          <td>{{.OptOuts}}</td><td>{{.Spam}}</td>
+        </tr>
+      {{end}}</tbody>
+    </table>
+  </div>
+  {{else}}<p class="empty-state">За выбранный период рассылок нет.</p>{{end}}
+  {{template "pagination" .}}
+</section>
+{{else}}
+<section class="card">
+  <div class="card-heading"><h2>Детализация рассылки</h2>{{if $s.Export}}<a class="button secondary compact" href="{{$s.Export}}">Скачать CSV</a>{{end}}</div>
+  <nav class="tabs statistics-tabs" aria-label="Детализация рассылки">
+    <a href="{{$s.Path}}?from={{$s.From}}&amp;to={{$s.To}}" {{if eq $s.Tab "events"}}aria-current="page"{{end}}>События</a>
+    <a href="{{$s.Path}}?from={{$s.From}}&amp;to={{$s.To}}&amp;tab=links" {{if eq $s.Tab "links"}}aria-current="page"{{end}}>Ссылки</a>
+  </nav>
+  {{if eq $s.Tab "links"}}
+    {{if $s.Links}}
+    <div class="table-wrap"><table class="statistics-table">
+      <thead><tr><th>Ссылка</th><th>Уникальные</th><th>Все переходы</th></tr></thead>
+      <tbody>{{range $s.Links}}<tr><th scope="row" class="statistics-url">{{.URL}}</th><td>{{.People}}</td><td>{{.Clicks}}</td></tr>{{end}}</tbody>
+    </table></div>
+    {{else}}<p class="empty-state">Переходы по ссылкам пока не зарегистрированы.</p>{{end}}
+  {{else}}
+    <form class="statistics-event-filter" method="get" action="{{$s.Path}}">
+      <input type="hidden" name="from" value="{{$s.From}}"><input type="hidden" name="to" value="{{$s.To}}">
+      <label>Тип события<select name="kind"><option value="">Все события</option>{{range $s.Kinds}}<option value="{{.Key}}" {{if eq .Key $s.Kind}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <button class="button secondary" type="submit">Показать</button>
+    </form>
+    {{if $s.Events}}
+    <div class="table-wrap"><table class="statistics-table">
+      <thead><tr><th>Время</th><th>Событие</th><th>Получатель</th><th>Детали</th></tr></thead>
+      <tbody>{{range $s.Events}}
+        <tr><td class="statistics-nowrap">{{when .At}}</td><td>{{statisticsLabel .Kind}}</td><td>{{.Address}}</td>
+          <td class="statistics-url">{{if .Link}}{{.Link}}<small>{{statisticsDevice .Device}}</small>{{else if .Detail}}{{.Detail}}{{else if .Device}}{{statisticsDevice .Device}}{{else}}—{{end}}</td></tr>
+      {{end}}</tbody>
+    </table></div>
+    {{else}}<p class="empty-state">Событий с таким фильтром пока нет. Состояние отправки доступно в карточке рассылки.</p>{{end}}
+  {{end}}
+  {{template "pagination" .}}
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "statistics-plot"}}
+<section class="card statistics-plot" {{if not .Empty}}data-statistics-plot{{end}}>
+  <div class="card-heading"><h2>{{.Title}}</h2></div>
+  {{if .Empty}}
+  <p class="empty-state">За указанные даты события не зарегистрированы. График строится по уведомлениям, полученным после включения сбора.</p>
+  {{else}}
+  <div class="statistics-plot-body">
+    <div class="statistics-legend" aria-label="Ряды графика" hidden>
+      {{range .Series}}<button type="button" class="button secondary compact" aria-pressed="true" data-color="{{.Color}}"><span aria-hidden="true"></span>{{.Label}}</button>{{end}}
+    </div>
+    <canvas aria-hidden="true" hidden></canvas>
+    <p class="statistics-chart-value hint" aria-hidden="true"></p>
+  </div>
+  <details class="statistics-chart-data" open>
+    <summary>Таблица по дням</summary>
+    <div class="table-wrap"><table class="statistics-table">
+      <thead><tr><th>Дата</th>{{range .Series}}<th>{{.Label}}</th>{{end}}</tr></thead>
+      <tbody>{{range .Days}}<tr><th scope="row">{{.Date}}</th>{{range .Counts}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+    </table></div>
+  </details>
+  {{end}}
+</section>
+{{end}}

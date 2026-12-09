@@ -441,4 +441,49 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 			t.Fatalf("resent source could be corrected again: %v", err)
 		}
 	})
+
+	t.Run("statistics deduplicate notifications and count unique reactions", func(t *testing.T) {
+		campaign, err := s.Enqueue(ctx, account.ID, CampaignInput{
+			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "QA statistics", Mode: "postbox", Newsletter: true},
+			RequestID: uuid.New(), To: []string{"stats@example.invalid"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var correlation uuid.UUID
+		err = s.DB.QueryRow(ctx, `UPDATE deliveries SET status='delivered', attempts=1, provider_id='stats-message'
+			WHERE campaign_id=$1 RETURNING correlation_id`, campaign).Scan(&correlation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().UTC()
+		events := []Event{
+			{ProviderID: "stats-message", Key: "open-1", Kind: "open", At: at, Device: "proxy"},
+			{ProviderID: "stats-message", Key: "open-2", Kind: "open", At: at, Device: "mobile"},
+			{ProviderID: "stats-message", Key: "click-1", Kind: "click", At: at, Link: "https://example.invalid/a"},
+			{ProviderID: "stats-message", Key: "optout-1", Kind: "unsubscribe", Suppression: Unsubscribed, At: at},
+		}
+		for i, sequence := range []string{"1", "2"} {
+			if err := s.RecordEvents(ctx, "statistics-test", "shard-0", Checkpoint{Sequence: sequence}, events); err != nil {
+				t.Fatalf("record notification set %d: %v", i, err)
+			}
+		}
+		if err := s.Unsubscribe(ctx, correlation); err != nil {
+			t.Fatal(err)
+		}
+		filter := StatisticsFilter{Owner: account.ID, Campaign: campaign, From: at.Add(-time.Hour), Until: at.Add(time.Hour)}
+		summary, err := s.StatisticsSummary(ctx, filter)
+		if err != nil || summary.Delivered != 1 || summary.Reactions != (Reactions{Opened: 1, OpenEvents: 2, Clicked: 1, ClickEvents: 1, OptOuts: 1}) {
+			t.Fatalf("summary: %+v, %v", summary, err)
+		}
+		links, err := s.StatisticsLinks(ctx, account.ID, campaign, 0)
+		if err != nil || len(links) != 1 || links[0].People != 1 || links[0].Clicks != 1 {
+			t.Fatalf("links: %+v, %v", links, err)
+		}
+		filter.Owner++
+		foreign, err := s.StatisticsSummary(ctx, filter)
+		if err != nil || foreign.Campaigns != 0 || foreign.OpenEvents != 0 {
+			t.Fatalf("foreign summary: %+v, %v", foreign, err)
+		}
+	})
 }

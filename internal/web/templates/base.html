@@ -8,6 +8,7 @@
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css?v=tokens">
   {{if eq .Page "admin"}}<link rel="stylesheet" href="/static/admin.css?v=tokens">{{end}}
+  {{if eq .Page "statistics"}}<link rel="stylesheet" href="/static/statistics.css"><script defer src="/static/statistics.js"></script>{{end}}
   {{if eq .Page "compose"}}
   <script defer src="/static/rich-editor.js"></script>
   <script defer src="/static/editor-fonts.js"></script>
@@ -60,6 +61,7 @@
       <nav aria-label="Разделы">
         {{if .User.CanWrite}}<a href="/" {{if eq .Page "compose"}}aria-current="page"{{end}}>Новая рассылка</a>{{end}}
         <a href="/campaigns" {{if eq .Page "history" "campaign"}}aria-current="page"{{end}}>История</a>
+        <a href="/statistics" {{if eq .Page "statistics"}}aria-current="page"{{end}}>Статистика</a>
         <a href="/saved" {{if eq .Page "saved"}}aria-current="page"{{end}}>Черновики и шаблоны</a>
         <a href="/groups" {{if eq .Page "groups"}}aria-current="page"{{end}}>Группы</a>
         <a href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Изображения</a>
@@ -94,6 +96,7 @@
           {{if eq .Page "queue"}}<p>Письма, запланированные на отправку или повторную попытку.</p>{{end}}
         </div>
         <div class="page-tools">
+          {{if and (eq .Page "campaign") (eq .Campaign.Mode "postbox") (not .Campaign.TestMessage)}}<a class="button secondary compact" href="/statistics/{{.Campaign.ID}}">Статистика рассылки</a>{{end}}
           {{if or (eq .Mode "test") (and (eq .Page "campaign") (eq .Campaign.Mode "test"))}}<span class="badge test">Тестовый режим</span>{{end}}
           {{template "theme-switch"}}
         </div>
@@ -108,6 +111,7 @@
       {{if eq .Page "gateways"}}{{template "gateways" .}}{{end}}
       {{if eq .Page "saved"}}{{template "saved" .}}{{end}}
       {{if eq .Page "history"}}{{template "history" .}}{{end}}
+      {{if eq .Page "statistics"}}{{template "statistics" .}}{{end}}
       {{if eq .Page "tokens"}}{{template "api-tokens" .}}{{end}}
       {{if eq .Page "campaign" "queue"}}{{template "deliveries" .}}{{end}}
     </main>

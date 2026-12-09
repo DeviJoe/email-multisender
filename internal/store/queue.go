@@ -117,6 +117,7 @@ func (s Store) Finish(ctx context.Context, id int64, result Outcome) error {
 
 type Event struct {
 	ProviderID, Status, Address, Detail, Suppression string
+	Key, Kind, Link, Device                          string
 	CorrelationID                                    uuid.UUID
 	At                                               time.Time
 }
@@ -142,9 +143,12 @@ func (s Store) RecordEvents(ctx context.Context, stream, shard string, point Che
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if len(events) > 0 {
-		if err := lockSchedule(ctx, tx); err != nil {
-			return err
+	for _, e := range events {
+		if e.Status != "" || e.Suppression != "" {
+			if err := lockSchedule(ctx, tx); err != nil {
+				return err
+			}
+			break
 		}
 	}
 	for _, e := range events {
@@ -173,6 +177,9 @@ func (s Store) RecordEvents(ctx context.Context, stream, shard string, point Che
 		if err != nil {
 			return err
 		}
+	}
+	if err := recordActivity(ctx, tx, events); err != nil {
+		return err
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO stream_checkpoints (stream, shard, sequence, finished) VALUES ($1, $2, $3, $4)

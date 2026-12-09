@@ -60,6 +60,7 @@ type page struct {
 	User                            session
 	Admin                           adminPage
 	Tokens                          tokenPage
+	Statistics                      statisticsPage
 	OIDCEnabled, LDAPEnabled        bool
 	Draft                           draft
 	SenderProfiles                  []store.SenderProfile
@@ -101,12 +102,15 @@ func deliveryLabel(status, state string) string {
 func (a *App) Handler() http.Handler {
 	a.templates = template.Must(template.New("base.html").
 		Funcs(template.FuncMap{
-			"status":         func(value string) string { return labels[value] },
-			"when":           func(t time.Time) string { return t.In(a.Location).Format("02.01.2006 15:04") },
-			"senderAllowed":  a.senderAllowed,
-			"gatewayName":    gatewayName,
-			"deliveryStatus": deliveryLabel,
-			"exclusion":      func(value string) string { return exclusionLabels[value] },
+			"status":           func(value string) string { return labels[value] },
+			"when":             func(t time.Time) string { return t.In(a.Location).Format("02.01.2006 15:04") },
+			"senderAllowed":    a.senderAllowed,
+			"gatewayName":      gatewayName,
+			"deliveryStatus":   deliveryLabel,
+			"exclusion":        func(value string) string { return exclusionLabels[value] },
+			"statisticsLabel":  statisticsLabel,
+			"statisticsDevice": statisticsDevice,
+			"statisticsRate":   statisticsRate,
 		}).ParseFS(files, "templates/*.html"))
 
 	assets, err := fs.Sub(files, "static")
@@ -181,6 +185,7 @@ func (a *App) Handler() http.Handler {
 	a.registerTokens(mux, "/tokens", false)
 	a.registerTokens(mux, "/admin/tokens", true)
 	a.registerAPI(mux)
+	a.registerStatistics(mux)
 	if a.MetricsEnabled {
 		a.metrics = newAppMetrics(a)
 	}
