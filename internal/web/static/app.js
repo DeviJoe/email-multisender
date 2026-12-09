@@ -5,6 +5,49 @@ async function responseError(response) {
   return new Error((await response.text()).trim() || "Запрос не выполнен.");
 }
 
+const correctionDialog = document.querySelector("#correct-delivery-dialog");
+if (correctionDialog) {
+  const correctionForm = correctionDialog.querySelector("form");
+  const address = correctionForm.elements.address;
+  const original = correctionDialog.querySelector("[data-original-address]");
+  const feedback = correctionDialog.querySelector("[data-correction-error]");
+  const submit = correctionForm.querySelector('button[type="submit"]');
+  const cancel = correctionDialog.querySelector("[data-correction-cancel]");
+  for (const trigger of document.querySelectorAll("[data-correct-delivery]")) {
+    trigger.hidden = false;
+    trigger.addEventListener("click", () => {
+      correctionForm.action = trigger.dataset.correctDelivery;
+      original.textContent = address.value = trigger.dataset.originalAddress;
+      feedback.hidden = true;
+      correctionDialog.showModal();
+      address.focus();
+      address.select();
+    });
+  }
+  cancel.addEventListener("click", () => correctionDialog.close());
+  correctionDialog.addEventListener("cancel", event => {
+    if (submit.disabled) event.preventDefault();
+  });
+  correctionForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = cancel.disabled = true;
+    feedback.hidden = true;
+    try {
+      const response = await fetch(correctionForm.action, {
+        method: "POST",
+        body: new URLSearchParams(new FormData(correctionForm)),
+      });
+      if (!response.ok || response.redirected) throw await responseError(response);
+      location.assign((await response.json()).location);
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.hidden = false;
+      submit.disabled = cancel.disabled = false;
+    }
+  });
+}
+
 async function uploadImage(file, csrf) {
   if (file.size > 3 * 1024 * 1024) throw new Error("Размер изображения превышает 3 МиБ.");
   const body = new FormData();

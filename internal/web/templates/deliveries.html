@@ -90,10 +90,20 @@
   <div class="table-wrap" role="region" aria-label="Таблица получателей" tabindex="0">
     <table>
       <thead><tr>{{if eq .Page "queue"}}<th scope="col">Рассылка</th>{{end}}<th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Попытки</th><th scope="col">{{if eq .Page "queue"}}Отправка не раньше{{else}}Обновлено{{end}}</th></tr></thead>
-      <tbody>{{range .Deliveries}}<tr>
+      <tbody>{{range .Deliveries}}<tr id="delivery-{{.ID}}">
         {{if eq $.Page "queue"}}<td><a href="/campaigns/{{.CampaignID}}">{{.Subject}}</a></td>{{end}}
-        <th scope="row">{{.Address}}{{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}</th>
-        <td><span class="badge state-{{.Status}}">{{if and (eq $.Campaign.Mode "test") (eq .Status "accepted")}}Обработано в тесте{{else}}{{deliveryStatus .Status .QueueState}}{{end}}</span>{{if .Exclusion}}<small class="row-hint">{{exclusion .Exclusion}}</small>{{else if .Detail}}<small class="row-hint">{{.Detail}}</small>{{end}}</td>
+        <th scope="row">{{.Address}}
+          {{if .BlindCopy}}<small class="row-hint">Скрытая копия</small>{{end}}
+          {{if .CorrectedFrom}}<small class="row-hint">Вместо {{.CorrectedFrom}}</small>{{end}}
+          {{if .CorrectedTo}}<small class="row-hint">Исправлен на {{.CorrectedTo}}</small>{{end}}
+        </th>
+        <td>
+          <span class="badge state-{{.Status}}">{{if and (eq $.Campaign.Mode "test") (eq .Status "accepted")}}Обработано в тесте{{else}}{{deliveryStatus .Status .QueueState}}{{end}}</span>
+          {{if .Exclusion}}<small class="row-hint">{{exclusion .Exclusion}}</small>{{else if .Detail}}<small class="row-hint">{{.Detail}}</small>{{end}}
+          {{if and $.User.CanWrite (eq $.Page "campaign") .CanCorrect}}
+          <button type="button" class="button quiet compact correct-delivery" data-correct-delivery="/campaigns/{{.CampaignID}}/deliveries/{{.ID}}/correct" data-original-address="{{.Address}}" hidden>Исправить адрес</button>
+          {{end}}
+        </td>
         <td>{{.Attempts}}</td><td class="nowrap">{{if eq $.Page "queue"}}{{when .ReadyAt}}{{else}}{{when .UpdatedAt}}{{end}}</td>
       </tr>{{end}}</tbody>
     </table>
@@ -103,4 +113,23 @@
   {{end}}
   {{template "pagination" .}}
 </section>
+{{if and .User.CanWrite (eq .Page "campaign")}}
+<dialog id="correct-delivery-dialog" class="card correction-dialog" aria-labelledby="correct-delivery-title">
+  <div class="card-heading"><h2 id="correct-delivery-title">Исправить адрес и переотправить</h2></div>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{.User.CSRF}}">
+    <div class="form-section stack">
+      <p class="hint">Исходный адрес <span data-original-address></span></p>
+      <label for="corrected-address">Новый адрес</label>
+      <input id="corrected-address" name="address" type="email" maxlength="254" required autocomplete="off">
+      <p class="hint is-error" data-correction-error role="alert" hidden></p>
+      {{if eq .Campaign.QueueState "paused"}}<p class="hint">Письмо отправится после возобновления рассылки.</p>{{end}}
+    </div>
+    <div class="card-footer campaign-actions">
+      <button type="submit" class="button primary compact">Поставить в очередь</button>
+      <button type="button" class="button secondary compact" data-correction-cancel>Отмена</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
 {{end}}

@@ -192,13 +192,14 @@ func (s Store) Campaign(ctx context.Context, owner, id int64) (CampaignSummary, 
 }
 
 type Delivery struct {
-	ID, CampaignID        int64
-	Subject, Address      string
-	Status, Detail        string
-	Exclusion, QueueState string
-	BlindCopy             bool
-	Attempts              int
-	ReadyAt, UpdatedAt    time.Time
+	ID, CampaignID             int64
+	Subject, Address           string
+	CorrectedFrom, CorrectedTo string
+	Status, Detail             string
+	Exclusion, QueueState      string
+	BlindCopy                  bool
+	Attempts                   int
+	ReadyAt, UpdatedAt         time.Time
 }
 
 type DeliveryPage struct {
@@ -207,14 +208,21 @@ type DeliveryPage struct {
 }
 
 const deliveryColumns = `d.id, c.id, c.subject, d.address, d.status, d.detail, d.exclusion_reason,
-	c.queue_state, d.blind_copy, d.attempts, d.ready_at, d.updated_at`
+	c.queue_state, d.blind_copy, d.attempts, d.ready_at, d.updated_at,
+	coalesce(original.address, ''), coalesce(replacement.address, '')`
+
+const deliveryRelations = `deliveries d JOIN campaigns c ON c.id = d.campaign_id
+	LEFT JOIN delivery_corrections outgoing_link ON outgoing_link.original_id = d.id
+	LEFT JOIN deliveries replacement ON replacement.id = outgoing_link.replacement_id
+	LEFT JOIN delivery_corrections incoming_link ON incoming_link.replacement_id = d.id
+	LEFT JOIN deliveries original ON original.id = incoming_link.original_id`
 
 func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page DeliveryPage, status, address string) ([]Delivery, error) {
 	order, boundary := " ASC ", " > "
 	if page.Previous {
 		order, boundary = " DESC ", " < "
 	}
-	base := `SELECT ` + deliveryColumns + ` FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id
+	base := `SELECT ` + deliveryColumns + ` FROM ` + deliveryRelations + `
 		WHERE c.owner_id = $1 AND ($2 = '' OR d.status = $2) AND ($3 = '' OR strpos(d.address, $3) > 0)`
 	args := []any{owner, status, address, PageSize + 1}
 	if campaign > 0 {
@@ -238,14 +246,14 @@ func (s Store) Deliveries(ctx context.Context, owner, campaign int64, page Deliv
 func scanDelivery(row pgx.CollectableRow) (Delivery, error) {
 	var d Delivery
 	err := row.Scan(&d.ID, &d.CampaignID, &d.Subject, &d.Address, &d.Status, &d.Detail, &d.Exclusion, &d.QueueState,
-		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt)
+		&d.BlindCopy, &d.Attempts, &d.ReadyAt, &d.UpdatedAt, &d.CorrectedFrom, &d.CorrectedTo)
 	return d, err
 }
 
 func (s Store) DeliveryReport(ctx context.Context, owner, id int64, errorsOnly bool) ([]Delivery, error) {
 	rows, err := s.DB.Query(ctx, `
 		SELECT `+deliveryColumns+`
-		FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id
+		FROM `+deliveryRelations+`
 		WHERE c.owner_id = $1 AND c.id = $2
 			AND (NOT $3 OR d.status IN ('failed', 'bounced', 'unknown', 'excluded'))
 		ORDER BY d.id`, owner, id, errorsOnly)
@@ -267,7 +275,8 @@ func (s Store) CopyCampaign(ctx context.Context, owner, id int64) (MessageDraft,
 		CROSS JOIN LATERAL (
 			SELECT coalesce(array_agg(address ORDER BY id) FILTER (WHERE NOT blind_copy), '{}'),
 				coalesce(array_agg(address ORDER BY id) FILTER (WHERE blind_copy), '{}')
-			FROM deliveries WHERE campaign_id = c.id
+			FROM deliveries d WHERE d.campaign_id = c.id
+				AND NOT EXISTS (SELECT 1 FROM delivery_corrections WHERE original_id = d.id)
 		) audience WHERE owner_id = $1 AND id = $2`, owner, id).
 		Scan(&draft.SenderAddress, &draft.SenderName, &draft.Gateway, &draft.Subject, &draft.Format, &draft.Body, &draft.Newsletter,
 			&source, &to, &bcc)

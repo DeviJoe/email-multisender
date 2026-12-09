@@ -132,6 +132,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /campaigns/{id}/edit", a.authenticated(a.copyCampaign))
 	mux.HandleFunc("POST /campaigns/{id}/history", a.authenticated(a.changeHistory))
 	mux.HandleFunc("POST /campaigns/{id}/queue-state", a.authenticated(a.setQueueState))
+	mux.HandleFunc("POST /campaigns/{id}/deliveries/{delivery}/correct", a.authenticated(a.correctDelivery))
 	mux.HandleFunc("GET /campaigns/{id}/report.csv", a.authenticated(a.campaignReport))
 	mux.HandleFunc("POST /audience-preview", a.authenticated(a.audiencePreview))
 	mux.HandleFunc("GET /saved", a.authenticated(a.savedMessages))

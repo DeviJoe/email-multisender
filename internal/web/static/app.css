@@ -477,7 +477,13 @@ thead th { overflow-wrap: normal; font-weight: 650; }
 tbody tr:last-child > * { border-bottom: 0; }
 tbody th { font-weight: 605; }
 tbody tr:hover { background: var(--surface-soft); }
+.table-wrap tr:target { background: var(--accent-soft); }
 .row-hint { display: block; margin-top: .24rem; }
+.correct-delivery { display: flex; margin-top: .18rem; padding-inline: 0; }
+.correction-dialog { width: min(460px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; color: var(--ink); box-shadow: var(--shadow-raised); }
+.correction-dialog::backdrop { background: var(--overlay); }
+.correction-dialog .hint { overflow-wrap: anywhere; }
+.correction-dialog .card-footer { margin: 0; }
 .nowrap { white-space: nowrap; }
 .empty-state { color: var(--muted); padding: 1.35rem var(--panel-padding); }
 

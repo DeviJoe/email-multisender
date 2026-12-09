@@ -289,4 +289,83 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 			t.Fatalf("queued campaign still embeds deleted image: %+v, %v", images, err)
 		}
 	})
+
+	t.Run("correcting a failed recipient", func(t *testing.T) {
+		id, err := s.Enqueue(ctx, account.ID, CampaignInput{
+			Campaign:  Campaign{SenderAddress: "mail@example.invalid", Subject: "Повторная отправка", Mode: "test", Newsletter: true},
+			RequestID: uuid.New(), To: []string{"existing@example.invalid"}, Bcc: []string{"mistake@example.invalid"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var original int64
+		var correlation uuid.UUID
+		err = s.DB.QueryRow(ctx, `
+			UPDATE deliveries SET status = 'bounced', detail = 'Mailbox not found'
+			WHERE campaign_id = $1 AND blind_copy RETURNING id, correlation_id`, id).
+			Scan(&original, &correlation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(ctx, "UPDATE deliveries SET status = 'delivered' WHERE campaign_id = $1 AND NOT blind_copy", id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(ctx, "INSERT INTO recipient_suppressions (owner_id, address, reason) VALUES ($1, $2, $3)",
+			account.ID, "blocked@example.invalid", Unsubscribed); err != nil {
+			t.Fatal(err)
+		}
+		for _, invalid := range []struct {
+			owner   int64
+			address string
+			want    error
+		}{
+			{account.ID + 1, "fixed@example.invalid", ErrNotFound},
+			{account.ID, "existing@example.invalid", ErrDuplicateRecipient},
+			{account.ID, "blocked@example.invalid", ErrSuppressedRecipient},
+		} {
+			if _, err := s.CorrectDelivery(ctx, invalid.owner, id, original, invalid.address); !errors.Is(err, invalid.want) {
+				t.Fatalf("correction for %s: got %v, want %v", invalid.address, err, invalid.want)
+			}
+		}
+		if err := s.SetQueueState(ctx, account.ID, id, "paused"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ChangeCampaignHistory(ctx, account.ID, id, "archive"); err != nil {
+			t.Fatal(err)
+		}
+		corrected, err := s.CorrectDelivery(ctx, account.ID, id, original, "fixed@example.invalid")
+		if err != nil || !corrected.Paused || !corrected.Restored || corrected.ID == original {
+			t.Fatalf("corrected delivery: %+v, %v", corrected, err)
+		}
+		repeated, err := s.CorrectDelivery(ctx, account.ID, id, original, "fixed@example.invalid")
+		if err != nil || repeated.ID != corrected.ID {
+			t.Fatalf("repeated request created a new delivery: %+v, %v", repeated, err)
+		}
+		if _, err := s.CorrectDelivery(ctx, account.ID, id, original, "another@example.invalid"); !errors.Is(err, ErrAlreadyCorrected) {
+			t.Fatalf("double correction: %v", err)
+		}
+		row, err := s.Campaign(ctx, account.ID, id)
+		if err != nil || row.Archived || row.QueueState != "paused" || row.Pending != 1 || row.Bounced != 1 {
+			t.Fatalf("campaign after correction: %+v, %v", row, err)
+		}
+		report, err := s.DeliveryReport(ctx, account.ID, id, false)
+		if err != nil || len(report) != 3 || report[1].Status != "bounced" || report[1].Detail != "Mailbox not found" ||
+			report[1].CorrectedTo != "fixed@example.invalid" || report[2].CorrectedFrom != "mistake@example.invalid" ||
+			!report[2].BlindCopy || report[2].Attempts != 0 {
+			t.Fatalf("delivery history: %+v, %v", report, err)
+		}
+		draft, err := s.CopyCampaign(ctx, account.ID, id)
+		if err != nil || draft.Bcc != "fixed@example.invalid" || draft.To != "existing@example.invalid" {
+			t.Fatalf("copy used an obsolete address: %+v, %v", draft, err)
+		}
+		if available, err := s.HasUnsubscribe(ctx, correlation); err != nil || !available {
+			t.Fatalf("original unsubscribe link is unavailable: %t, %v", available, err)
+		}
+		if err := s.SetQueueState(ctx, account.ID, id, "cancelled"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ChangeCampaignHistory(ctx, account.ID, id, "delete"); err != nil {
+			t.Fatalf("could not delete a campaign with corrections: %v", err)
+		}
+	})
 }

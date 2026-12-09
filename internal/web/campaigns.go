@@ -348,7 +348,17 @@ func (a *App) campaign(w http.ResponseWriter, r *http.Request, user session) {
 		a.lookupError(w, r, err)
 		return
 	}
-	a.showDeliveries(w, r, page{Page: "campaign", Title: item.Subject, User: user, Campaign: item}, id)
+	data := page{Page: "campaign", Title: item.Subject, User: user, Campaign: item}
+	switch r.URL.Query().Get("correction") {
+	case "queued":
+		data.Notice = "Адрес исправлен. Письмо поставлено в очередь."
+	case "paused":
+		data.Notice = "Адрес исправлен. Письмо ждёт возобновления рассылки."
+	}
+	if data.Notice != "" && r.URL.Query().Get("restored") == "1" {
+		data.Notice += " Рассылка восстановлена из архива."
+	}
+	a.showDeliveries(w, r, data, id)
 }
 
 func (a *App) queue(w http.ResponseWriter, r *http.Request, user session) {
