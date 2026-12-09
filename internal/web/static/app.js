@@ -461,6 +461,52 @@ if (form) {
   });
   const rich = createRichEditor(form, convertEditor, editorError);
   createEditorFonts(csrf, editorError);
+  const emlButton = document.querySelector("#choose-eml");
+  const emlFile = document.querySelector("#eml-file");
+  emlButton.addEventListener("click", () => emlFile.click());
+  emlFile.addEventListener("change", async () => {
+    const file = emlFile.files[0];
+    emlFile.value = "";
+    if (!file || uploading || rich.changing()) return;
+    if (file.size > 22 * 1024 * 1024) {
+      editorError("Размер файла EML должен быть до 22 МиБ.");
+      return;
+    }
+    const subject = form.elements.subject;
+    const before = { subject: subject.value, body: source.value };
+    if ((before.subject.trim() || before.body.trim()) &&
+        !window.confirm("Заменить текущую тему и текст содержимым файла EML?")) return;
+    uploading = emlButton.disabled = send.disabled = true;
+    editorFeedback.classList.remove("is-error");
+    editorFeedback.textContent = "Импортируем письмо…";
+    try {
+      const data = new FormData();
+      data.append("eml", file);
+      const response = await fetch("/editor/import-eml", {
+        method: "POST",
+        headers: { "X-CSRF-Token": csrf },
+        body: data,
+      });
+      if (!response.ok || response.redirected) throw await responseError(response);
+      const email = await response.json();
+      if ((subject.value !== before.subject || source.value !== before.body) &&
+          !window.confirm("Во время загрузки письмо изменилось. Заменить тему и текст результатом импорта?")) {
+        editorFeedback.textContent = "Содержимое редактора сохранено.";
+        return;
+      }
+      subject.value = email.subject;
+      rich.loadHTML(email.html);
+      const details = [];
+      if (email.attachments) details.push("Пропущено вложений — " + email.attachments + ".");
+      if (email.skipped_images) details.push("Недоступных изображений — " + email.skipped_images + ".");
+      if (email.subject_shortened) details.push("Тема сокращена до 200 символов.");
+      editorFeedback.textContent = ["Письмо импортировано.", ...details].join(" ");
+    } catch (error) {
+      editorError(error.message);
+    } finally {
+      uploading = emlButton.disabled = send.disabled = false;
+    }
+  });
   rich.editable.addEventListener("paste", async (event) => {
     event.preventDefault();
     const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));

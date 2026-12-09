@@ -25,11 +25,21 @@ type Image struct {
 }
 
 func (s Store) SaveImage(ctx context.Context, owner int64, image Image) error {
-	if backend := s.ImagesConfig.Backend; backend != "" && backend != ImagePostgres {
-		return s.saveExternalImage(ctx, owner, image, backend)
+	return s.SaveImages(ctx, owner, []Image{image})
+}
+
+func (s Store) SaveImages(ctx context.Context, owner int64, images []Image) error {
+	if len(images) == 0 {
+		return nil
 	}
-	_, err := s.DB.Exec(ctx, "INSERT INTO images (id, owner_id, name, media_type, bytes) VALUES ($1, $2, $3, $4, $5)",
-		image.ID, owner, image.Name, image.MediaType, image.Bytes)
+	if backend := s.ImagesConfig.Backend; backend != "" && backend != ImagePostgres {
+		return s.saveExternalImages(ctx, owner, images, backend)
+	}
+	_, err := s.DB.CopyFrom(ctx, pgx.Identifier{"images"}, []string{"id", "owner_id", "name", "media_type", "bytes"},
+		pgx.CopyFromSlice(len(images), func(index int) ([]any, error) {
+			image := images[index]
+			return []any{image.ID, owner, image.Name, image.MediaType, image.Bytes}, nil
+		}))
 	return err
 }
 

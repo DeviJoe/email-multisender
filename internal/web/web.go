@@ -142,6 +142,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /campaigns/{id}/preview", a.authenticated(a.historyPreview))
 	mux.HandleFunc("POST /preview", a.authenticated(a.preview))
 	mux.HandleFunc("POST /editor/convert", a.authenticated(a.convertEditor))
+	mux.HandleFunc("POST /editor/import-eml", a.authenticated(a.importEML))
 	mux.HandleFunc("GET /fonts", a.authenticated(a.fonts))
 	mux.HandleFunc("POST /fonts", a.authenticated(a.uploadFont))
 	mux.HandleFunc("GET /fonts/file/{id}", a.requireSession(func(w http.ResponseWriter, r *http.Request, user session) {

@@ -52,18 +52,24 @@ func ImageObjectKey(id uuid.UUID) string {
 	return "images/" + id.String()
 }
 
-func (s Store) saveExternalImage(ctx context.Context, owner int64, image Image, backend string) error {
+func (s Store) saveExternalImages(ctx context.Context, owner int64, images []Image, backend string) error {
 	blobs, err := s.ImagesConfig.blobs(backend)
 	if err != nil {
 		return err
 	}
-	// Reserve cleanup before writing an object. Failed uploads or database commits leave a cleanup record.
+	ids := make([]uuid.UUID, len(images))
+	for i, image := range images {
+		ids[i] = image.ID
+	}
+	// Reserve cleanup before writing objects. Failed uploads or database commits leave cleanup records.
 	if _, err := s.DB.Exec(ctx, `INSERT INTO image_blob_cleanup (image_id, storage_backend, ready_at)
-		VALUES ($1, $2, now() + interval '10 minutes')`, image.ID, backend); err != nil {
+		SELECT id, $2, now() + interval '10 minutes' FROM unnest($1::uuid[]) AS uploads(id)`, ids, backend); err != nil {
 		return err
 	}
-	if err := blobs.Put(ctx, image.ID, image.MediaType, image.Bytes); err != nil {
-		return err
+	for _, image := range images {
+		if err := blobs.Put(ctx, image.ID, image.MediaType, image.Bytes); err != nil {
+			return err
+		}
 	}
 
 	tx, err := s.DB.Begin(ctx)
@@ -72,15 +78,19 @@ func (s Store) saveExternalImage(ctx context.Context, owner int64, image Image, 
 	}
 	defer tx.Rollback(ctx)
 	// A publish operation must still own its reservation.
-	result, err := tx.Exec(ctx, "DELETE FROM image_blob_cleanup WHERE image_id = $1", image.ID)
+	result, err := tx.Exec(ctx, "DELETE FROM image_blob_cleanup WHERE image_id = ANY($1)", ids)
 	if err != nil {
 		return err
 	}
-	if result.RowsAffected() != 1 {
-		return errors.New("срок сохранения изображения истёк")
+	if result.RowsAffected() != int64(len(images)) {
+		return errors.New("срок сохранения изображений истёк")
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO images (id, owner_id, name, media_type, storage_backend, byte_size)
-		VALUES ($1, $2, $3, $4, $5, $6)`, image.ID, owner, image.Name, image.MediaType, backend, len(image.Bytes)); err != nil {
+	_, err = tx.CopyFrom(ctx, pgx.Identifier{"images"}, []string{"id", "owner_id", "name", "media_type", "storage_backend", "byte_size"},
+		pgx.CopyFromSlice(len(images), func(index int) ([]any, error) {
+			image := images[index]
+			return []any{image.ID, owner, image.Name, image.MediaType, backend, len(image.Bytes)}, nil
+		}))
+	if err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

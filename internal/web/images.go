@@ -4,16 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode"
 
 	"github.com/DeviJoe/email-multisender/internal/content"
 	"github.com/DeviJoe/email-multisender/internal/store"
@@ -40,23 +34,12 @@ func (a *App) uploadImage(w http.ResponseWriter, r *http.Request, user session) 
 		http.Error(w, "Размер изображения превышает 3 МиБ.", http.StatusRequestEntityTooLarge)
 		return
 	}
-	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
-	mediaTypes := map[string]string{"jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif"}
-	if err != nil || config.Width < 1 || config.Height < 1 || int64(config.Width)*int64(config.Height) > 25000000 || mediaTypes[format] == "" {
+	mediaType := content.ImageMediaType(raw)
+	if mediaType == "" {
 		http.Error(w, "Поддерживаются PNG, JPEG и GIF размером до 25 мегапикселей.", http.StatusUnprocessableEntity)
 		return
 	}
-	name := strings.TrimSpace(strings.ToValidUTF8(part.FileName(), ""))
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, name)
-	if name == "" {
-		name = "Изображение"
-	}
-	uploaded := store.Image{ID: uuid.New(), Name: fmt.Sprintf("%.120s", name), MediaType: mediaTypes[format], Bytes: raw}
+	uploaded := store.Image{ID: uuid.New(), Name: content.ImageName(part.FileName()), MediaType: mediaType, Bytes: raw}
 	if err := a.Store.SaveImage(r.Context(), user.ID, uploaded); err != nil {
 		a.internalError(w, err)
 		return

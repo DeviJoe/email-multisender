@@ -201,6 +201,13 @@ function createRichEditor(form, convert, showError) {
     active: () => active,
     changing: () => changing,
     editable,
+    loadHTML(html) {
+      previousMarkdown = previousHTML = undefined;
+      form.elements.templated.checked = false;
+      source.value = html;
+      setMode("html", true);
+      button.removeAttribute("title");
+    },
     text: value => command("insertText", value),
     html: value => command("insertHTML", value),
     removeImage(url) {

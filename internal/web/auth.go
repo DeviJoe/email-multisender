@@ -99,7 +99,11 @@ func (a *App) requireSession(next signedHandler, unauthorized bool) http.Handler
 					return
 				}
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+			limit := int64(4 << 20)
+			if r.Pattern == "POST /editor/import-eml" {
+				limit = content.MaxEMLBytes + 1<<20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			csrf := r.Header.Get("X-CSRF-Token")
 			if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 				if err := r.ParseForm(); err != nil {
