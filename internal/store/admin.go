@@ -23,9 +23,11 @@ type AccountAccess struct {
 
 func (a AccountAccess) Admin() bool { return a.Role == "admin" }
 
-const accessColumns = `a.id, a.username, a.role_name, a.auth_provider, r.can_write,
+const accessIdentityColumns = `a.id, a.username, a.role_name, a.auth_provider, `
+const accessStateColumns = `,
 	a.disabled OR (a.auth_provider <> 'local' AND NOT coalesce(p.enabled AND p.revision = a.external_revision, false)),
 	a.disabled, a.session_epoch`
+const accessColumns = accessIdentityColumns + "r.can_write" + accessStateColumns
 const accessRelations = `accounts a JOIN account_roles r ON r.name = a.role_name
 	LEFT JOIN auth_providers p ON p.provider = a.auth_provider`
 
@@ -116,6 +118,7 @@ type APIToken struct {
 	ID, OwnerID            int64
 	Username, Name, Prefix string
 	Kind                   TokenKind
+	ReadOnly               bool
 	CreatedAt, ExpiresAt   time.Time
 	RevokedAt              *time.Time
 }
@@ -123,7 +126,7 @@ type APIToken struct {
 // APITokens lists a user's tokens. Administrators may pass ownerID 0 to list all tokens.
 func (s Store) APITokens(ctx context.Context, ownerID int64, page IDPage) ([]APIToken, error) {
 	cursor, boundary, order := page.Descending()
-	rows, err := s.DB.Query(ctx, `SELECT t.id, t.owner_id, a.username, t.name, t.prefix, t.kind, t.created_at, t.expires_at, t.revoked_at
+	rows, err := s.DB.Query(ctx, `SELECT t.id, t.owner_id, a.username, t.name, t.prefix, t.kind, t.read_only, t.created_at, t.expires_at, t.revoked_at
 		FROM api_tokens t JOIN accounts a ON a.id = t.owner_id
 		WHERE ($3::bigint = 0 OR t.owner_id = $3) AND t.id`+boundary+`$1 ORDER BY t.id`+order+` LIMIT $2`, cursor, PageSize+1, ownerID)
 	if err != nil {
@@ -131,7 +134,7 @@ func (s Store) APITokens(ctx context.Context, ownerID int64, page IDPage) ([]API
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APIToken, error) {
 		var token APIToken
-		err := row.Scan(&token.ID, &token.OwnerID, &token.Username, &token.Name, &token.Prefix, &token.Kind, &token.CreatedAt, &token.ExpiresAt, &token.RevokedAt)
+		err := row.Scan(&token.ID, &token.OwnerID, &token.Username, &token.Name, &token.Prefix, &token.Kind, &token.ReadOnly, &token.CreatedAt, &token.ExpiresAt, &token.RevokedAt)
 		return token, err
 	})
 }
@@ -142,9 +145,9 @@ func (s Store) APITokenOwnerID(ctx context.Context, username string) (int64, err
 	return id, err
 }
 
-func (s Store) AddAPIToken(ctx context.Context, owner int64, kind TokenKind, name, prefix string, hash []byte, expires time.Time) error {
-	tag, err := s.DB.Exec(ctx, `INSERT INTO api_tokens (owner_id, kind, name, prefix, token_hash, expires_at)
-		SELECT id, $2, $3, $4, $5, $6 FROM accounts WHERE id = $1`, owner, kind, name, prefix, hash, expires)
+func (s Store) AddAPIToken(ctx context.Context, owner int64, token APIToken, hash []byte) error {
+	tag, err := s.DB.Exec(ctx, `INSERT INTO api_tokens (owner_id, kind, name, prefix, token_hash, expires_at, read_only)
+		SELECT id, $2, $3, $4, $5, $6, $7 FROM accounts WHERE id = $1`, owner, token.Kind, token.Name, token.Prefix, hash, token.ExpiresAt, token.ReadOnly)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -162,7 +165,8 @@ func (s Store) RevokeAPIToken(ctx context.Context, ownerID, id int64) error {
 }
 
 func (s Store) TokenAccess(ctx context.Context, kind TokenKind, hash []byte) (AccountAccess, error) {
-	return scanAccess(s.DB.QueryRow(ctx, "SELECT "+accessColumns+" FROM "+accessRelations+
+	const tokenAccessColumns = accessIdentityColumns + "(r.can_write AND NOT t.read_only)" + accessStateColumns
+	return scanAccess(s.DB.QueryRow(ctx, "SELECT "+tokenAccessColumns+" FROM "+accessRelations+
 		` JOIN api_tokens t ON t.owner_id = a.id WHERE t.token_hash = $1 AND t.kind = $2 AND t.revoked_at IS NULL AND t.expires_at > now()
 		AND (a.auth_provider = 'local' OR a.external_verified_at > now() - interval '12 hours')`, hash, kind))
 }

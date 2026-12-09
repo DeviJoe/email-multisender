@@ -11,7 +11,7 @@
     {{range .Tokens.Entries}}
     <div class="token-row">
       <div>
-        <strong>{{.Name}}</strong> <span class="badge">{{if eq .Kind "mcp"}}MCP{{else}}API{{end}}</span>
+        <strong>{{.Name}}</strong> <span class="badge">{{if eq .Kind "mcp"}}MCP{{else}}API{{end}}</span>{{if .ReadOnly}} <span class="badge">Просмотр</span>{{end}}
         <div><code>{{.Prefix}}…</code>{{if $.Tokens.All}} · {{.Username}}{{end}}</div>
         <p class="hint">{{if .RevokedAt}}Отозван {{when .RevokedAt}}{{else}}Действует до {{when .ExpiresAt}}{{end}}</p>
       </div>
@@ -36,6 +36,7 @@
       </select></label>
       <label>Название<input name="name" required maxlength="100" placeholder="Интеграция" value="{{.Tokens.Name}}"></label>
       <label>Срок действия в днях<input name="days" type="number" min="1" max="365" value="{{or .Tokens.Days "90"}}" required></label>
+      <label class="inline-check"><input type="checkbox" name="read_only" {{if .Tokens.ReadOnly}}checked{{end}}> Только просмотр</label>
       <p class="hint">Токен наследует права владельца и обращается к его данным. Для внешней учётной записи требуется повторный вход каждые 12 часов.</p>
       <button class="button primary">Создать токен</button>
     </form>

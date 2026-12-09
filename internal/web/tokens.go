@@ -17,6 +17,7 @@ import (
 type tokenPage struct {
 	Path                      string
 	All                       bool
+	ReadOnly                  bool
 	Owner, Name, Days, Issued string
 	Kind                      store.TokenKind
 	MCPEndpoint               string
@@ -75,6 +76,7 @@ func (a *App) showTokens(w http.ResponseWriter, r *http.Request, user session, v
 func (a *App) issueToken(w http.ResponseWriter, r *http.Request, user session, view tokenPage) {
 	view.Name = strings.TrimSpace(r.PostForm.Get("name"))
 	view.Days = r.PostForm.Get("days")
+	view.ReadOnly = r.PostForm.Get("read_only") == "on"
 	if kind := r.PostForm.Get("kind"); kind != "" {
 		view.Kind = store.TokenKind(kind)
 	}
@@ -105,7 +107,10 @@ func (a *App) issueToken(w http.ResponseWriter, r *http.Request, user session, v
 	prefix := tokenPrefix(view.Kind)
 	token := prefix + hex.EncodeToString(randBytes())
 	hash := sha256.Sum256([]byte(token))
-	err = a.Store.AddAPIToken(r.Context(), ownerID, view.Kind, view.Name, token[:len(prefix)+8], hash[:], time.Now().Add(time.Duration(days)*24*time.Hour))
+	err = a.Store.AddAPIToken(r.Context(), ownerID, store.APIToken{
+		Kind: view.Kind, Name: view.Name, Prefix: token[:len(prefix)+8], ReadOnly: view.ReadOnly,
+		ExpiresAt: time.Now().Add(time.Duration(days) * 24 * time.Hour),
+	}, hash[:])
 	if errors.Is(err, store.ErrNotFound) {
 		a.showTokens(w, r, user, view, "Учётная запись недоступна.", http.StatusNotFound)
 		return
