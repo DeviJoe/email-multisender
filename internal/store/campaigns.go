@@ -160,26 +160,39 @@ func (c *Counts) scan() []any {
 }
 
 func (s Store) Campaigns(ctx context.Context, owner int64, page IDPage, archived bool) ([]CampaignSummary, error) {
+	return s.historyRuns(ctx, owner, page, archived, 0)
+}
+
+func (s Store) historyRuns(ctx context.Context, owner int64, page IDPage, archived bool, relatedTo int64) ([]CampaignSummary, error) {
 	cursor, boundary, order := page.Descending()
 	rows, err := s.DB.Query(ctx, `
-		SELECT c.id, c.subject, c.mode, c.created_at, c.test_message,
-			r.campaign_id IS NOT NULL, coalesce(r.source_campaign_id, 0), stats.*
+		SELECT `+campaignListColumns+`
 		FROM (
 			SELECT id, subject, mode, created_at, test_message FROM campaigns WHERE owner_id = $1
-				AND (archived_at IS NOT NULL) = $4 AND id`+boundary+`$2 ORDER BY id`+order+`LIMIT $3
-		) c
-		LEFT JOIN campaign_resends r ON r.campaign_id = c.id
-		CROSS JOIN LATERAL (SELECT `+countColumns+` FROM campaign_delivery_counts d WHERE d.campaign_id = c.id) stats
-		ORDER BY c.id`+order, owner, cursor, PageSize+1, archived)
+				AND (archived_at IS NOT NULL) = $4 AND id`+boundary+`$2
+				AND ($5::bigint = 0 OR (id <> $5 AND (subject, sender_address) = (
+					SELECT subject, sender_address FROM campaigns WHERE id = $5 AND owner_id = $1
+						AND (archived_at IS NOT NULL) = $4)))
+			ORDER BY id`+order+`LIMIT $3
+		) c `+campaignListJoins+` ORDER BY c.id`+order, owner, cursor, PageSize+1, archived, relatedTo)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (CampaignSummary, error) {
 		var item CampaignSummary
-		err := row.Scan(append([]any{&item.ID, &item.Subject, &item.Mode, &item.CreatedAt, &item.TestMessage,
-			&item.Resend, &item.SourceCampaignID}, item.Counts.scan()...)...)
+		err := row.Scan(item.listFields()...)
 		return item, err
 	})
+}
+
+const campaignListColumns = `c.id, c.subject, c.mode, c.created_at, c.test_message,
+	r.campaign_id IS NOT NULL, coalesce(r.source_campaign_id, 0), stats.*`
+
+const campaignListJoins = `LEFT JOIN campaign_resends r ON r.campaign_id = c.id
+	CROSS JOIN LATERAL (SELECT ` + countColumns + ` FROM campaign_delivery_counts d WHERE d.campaign_id = c.id) stats`
+
+func (c *CampaignSummary) listFields() []any {
+	return append([]any{&c.ID, &c.Subject, &c.Mode, &c.CreatedAt, &c.TestMessage, &c.Resend, &c.SourceCampaignID}, c.Counts.scan()...)
 }
 
 func (s Store) Campaign(ctx context.Context, owner, id int64) (CampaignSummary, error) {

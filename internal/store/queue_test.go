@@ -486,4 +486,53 @@ func TestCampaignQueueAndDeliveryEvents(t *testing.T) {
 			t.Fatalf("foreign summary: %+v, %v", foreign, err)
 		}
 	})
+
+	t.Run("history groups before pagination and respects archive and sender", func(t *testing.T) {
+		const subject = "Повторяющийся выпуск"
+		add := func(sender string, testMessage, archived bool) int64 {
+			t.Helper()
+			var id int64
+			err := s.DB.QueryRow(ctx, `INSERT INTO campaigns (owner_id, request_id, sender_address, sender_name, mode,
+				subject, html_body, text_body, test_message, archived_at)
+				VALUES ($1, gen_random_uuid(), $2, '', 'postbox', $3, '', '', $4, CASE WHEN $5 THEN now() END) RETURNING id`,
+				account.ID, sender, subject, testMessage, archived).Scan(&id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		const sender = "history@example.invalid"
+		original := add(sender, false, false)
+		archived := add(sender, false, true)
+		otherSender := add("other@example.invalid", false, false)
+		var latest int64
+		for range PageSize + 2 {
+			latest = add(sender, true, false)
+		}
+		groups, err := s.HistoryGroups(ctx, account.ID, IDPage{}, false)
+		if err != nil || len(groups) < 2 || groups[0].ID != original || groups[0].LatestID != latest ||
+			groups[0].Related != PageSize+2 || groups[1].ID != otherSender {
+			t.Fatalf("grouped history: %+v, %v", groups, err)
+		}
+		next, err := s.HistoryGroups(ctx, account.ID, IDPage{Cursor: latest}, false)
+		if err != nil || len(next) == 0 || next[0].ID != otherSender {
+			t.Fatalf("next history groups: %+v, %v", next, err)
+		}
+		runs, err := s.HistoryRelated(ctx, account.ID, IDPage{}, false, original)
+		if err != nil || len(runs) != PageSize+1 || runs[0].ID != latest {
+			t.Fatalf("related history: %+v, %v", runs, err)
+		}
+		nextRuns, err := s.HistoryRelated(ctx, account.ID, IDPage{Cursor: runs[PageSize-1].ID}, false, original)
+		if err != nil || len(nextRuns) != 2 || nextRuns[1].ID <= otherSender {
+			t.Fatalf("next related runs: %+v, %v", nextRuns, err)
+		}
+		archive, err := s.HistoryGroups(ctx, account.ID, IDPage{}, true)
+		if err != nil || len(archive) == 0 || archive[0].ID != archived || archive[0].Related != 0 {
+			t.Fatalf("grouped archive: %+v, %v", archive, err)
+		}
+		foreign, err := s.HistoryRelated(ctx, account.ID+1, IDPage{}, false, original)
+		if err != nil || len(foreign) != 0 {
+			t.Fatalf("foreign history: %+v, %v", foreign, err)
+		}
+	})
 }

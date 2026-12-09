@@ -3,12 +3,51 @@ package store
 import (
 	"context"
 	"errors"
+
+	"github.com/jackc/pgx/v5"
 )
 
 var ErrCampaignPending = errors.New("сначала дождитесь отправки или отмените оставшиеся письма")
 
 type TemplateSource struct {
 	Subject, Variables string
+}
+
+type HistoryGroup struct {
+	CampaignSummary
+	LatestID int64
+	Related  int
+}
+
+func (s Store) HistoryGroups(ctx context.Context, owner int64, page IDPage, archived bool) ([]HistoryGroup, error) {
+	cursor, boundary, order := page.Descending()
+	rows, err := s.DB.Query(ctx, `
+		WITH grouped AS (
+			SELECT max(c.id) AS latest_id, count(*) - 1 AS related, coalesce(
+				max(c.id) FILTER (WHERE NOT c.test_message AND c.mode = 'postbox' AND r.campaign_id IS NULL),
+				max(c.id) FILTER (WHERE NOT c.test_message AND r.campaign_id IS NULL),
+				max(c.id) FILTER (WHERE NOT c.test_message), max(c.id)) AS primary_id
+			FROM campaigns c LEFT JOIN campaign_resends r ON r.campaign_id = c.id
+			WHERE c.owner_id = $1 AND (c.archived_at IS NOT NULL) = $4
+			GROUP BY c.subject, c.sender_address
+		), visible AS (
+			SELECT * FROM grouped WHERE latest_id`+boundary+`$2 ORDER BY latest_id`+order+`LIMIT $3
+		)
+		SELECT visible.latest_id, visible.related, `+campaignListColumns+`
+		FROM visible JOIN campaigns c ON c.id = visible.primary_id `+campaignListJoins+`
+		ORDER BY visible.latest_id`+order, owner, cursor, PageSize+1, archived)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (HistoryGroup, error) {
+		var group HistoryGroup
+		err := row.Scan(append([]any{&group.LatestID, &group.Related}, group.listFields()...)...)
+		return group, err
+	})
+}
+
+func (s Store) HistoryRelated(ctx context.Context, owner int64, page IDPage, archived bool, primaryID int64) ([]CampaignSummary, error) {
+	return s.historyRuns(ctx, owner, page, archived, primaryID)
 }
 
 func (s Store) CampaignPreview(ctx context.Context, owner, id int64) (string, bool, error) {

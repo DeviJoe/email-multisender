@@ -70,6 +70,7 @@ type page struct {
 	GroupAddresses                  string
 	Campaign                        store.CampaignSummary
 	Campaigns                       []store.CampaignSummary
+	HistoryGroups                   []store.HistoryGroup
 	Deliveries                      []store.Delivery
 	Status, Search, SavedKind       string
 	Archived                        bool

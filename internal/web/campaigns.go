@@ -322,18 +322,43 @@ func (a *App) history(w http.ResponseWriter, r *http.Request, user session) {
 	if cursor.Cursor == 0 {
 		cursor.Cursor, _ = positiveID(query.Get("before"))
 	}
-	campaigns, err := a.Store.Campaigns(r.Context(), user.ID, cursor, archived)
-	if err != nil {
-		a.internalError(w, err)
-		return
-	}
 	title, params := "История рассылок", url.Values{}
 	if archived {
 		title = "Архив рассылок"
 		params.Set("archive", "1")
 	}
 	data := page{Page: "history", Title: title, User: user, Archived: archived}
-	data.Campaigns = listPage(campaigns, cursor, &data.pagination, "/campaigns", params, func(item store.CampaignSummary) int64 { return item.ID })
+	if related := query.Get("related"); related != "" {
+		id, ok := positiveID(related)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		campaign, err := a.Store.Campaign(r.Context(), user.ID, id)
+		if err != nil {
+			a.lookupError(w, r, err)
+			return
+		}
+		if campaign.Archived != archived {
+			http.NotFound(w, r)
+			return
+		}
+		runs, err := a.Store.HistoryRelated(r.Context(), user.ID, cursor, archived, id)
+		if err != nil {
+			a.internalError(w, err)
+			return
+		}
+		params.Set("related", related)
+		data.Campaign = campaign
+		data.Campaigns = listPage(runs, cursor, &data.pagination, "/campaigns", params, func(item store.CampaignSummary) int64 { return item.ID })
+	} else {
+		groups, err := a.Store.HistoryGroups(r.Context(), user.ID, cursor, archived)
+		if err != nil {
+			a.internalError(w, err)
+			return
+		}
+		data.HistoryGroups = listPage(groups, cursor, &data.pagination, "/campaigns", params, func(item store.HistoryGroup) int64 { return item.LatestID })
+	}
 	a.render(w, http.StatusOK, data)
 }
 
